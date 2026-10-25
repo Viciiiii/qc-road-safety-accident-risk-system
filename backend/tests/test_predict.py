@@ -1,6 +1,9 @@
-"""The prediction endpoint: three models, each applying its own High cutoff; the corridor is a model input."""
+"""The prediction endpoint: three models, each applying its own High cutoff; the corridor is a model input;
+each model's priority = the corridor's likelihood x its estimated impact."""
 import json
 import os
+
+from app.priority import final_priority
 
 MODELS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "models")
 
@@ -34,8 +37,11 @@ def test_predictions(admin_client, check):
               and all(v["label"] in ("High", "Medium", "Low") for v in p.values()), "   three models, valid labels")
         v = p["random_forest"]
         cut = round(cfg["models"]["random_forest"]["high_cutoff"] * 100, 1)
-        check(v["high_cutoff"] == cut and (v["label"] == "High") == (v["probabilities"]["High"] >= cut - 0.05),
-              f"   random_forest: High exactly when High% >= its cutoff {cut}% (got {v['label']}, High {v['probabilities']['High']}%)")
+        check(v["high_cutoff"] == cut and (v["impact"] == "High") == (v["probabilities"]["High"] >= cut - 0.05),
+              f"   random_forest: impact High exactly when High% >= its cutoff {cut}% (got {v['impact']}, High {v['probabilities']['High']}%)")
+        lik = r.json()["likelihood"]["level"]
+        check(all(m["priority"] == m["label"] == final_priority(lik, m["impact"]) for m in p.values()),
+              f"   priority = likelihood ({lik}) x each model's impact {[(m['impact'], m['priority']) for m in p.values()]}")
         check(p["svm"]["probabilities"] is None and p["naive_bayes"]["probabilities"] is None,
               f"   svm and naive_bayes: no probabilities shown (got {p['svm']['label']}, {p['naive_bayes']['label']})")
 

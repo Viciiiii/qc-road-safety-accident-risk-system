@@ -6,7 +6,7 @@ import { useLanguage } from "../i18n/LanguageContext";
 import { useAuth } from "../auth/AuthContext";
 import { useIncidents } from "../incidents/IncidentsContext";
 import { API_BASE } from "../api/client";
-import { compareEstimate, OUTCOME_PRIORITY, SMALL_SAMPLE, tally } from "../incidents/estimateCheck";
+import { compareEstimate, SMALL_SAMPLE, tally } from "../incidents/estimateCheck";
 
 // Lucide "check" and "x" icons. stroke="currentColor" makes them take the pill's text colour.
 function CheckIcon() {
@@ -34,16 +34,16 @@ const CHECK_STYLE = {
   over: { label: "Overestimated", Icon: XIcon, cls: "bg-med-bg text-med" },
 };
 
-// Random Forest's estimate (the "Estimated Priority" column) vs the confirmed outcome.
+// Random Forest's estimated priority (the "Estimated Priority" column) vs the real priority once confirmed.
 function EstimateCheck({ incident }) {
-  const result = compareEstimate(incident.priority, incident.confirmedOutcome);
+  const result = compareEstimate(incident.priority, incident.actualPriority);
   if (!result) return <span className="text-xs text-muted">—</span>;
   const { label, Icon, cls } = CHECK_STYLE[result];
-  const actual = OUTCOME_PRIORITY[incident.confirmedOutcome];
+  const why = incident.definition === "matrix" ? `${incident.confirmedOutcome} on a ${incident.likelihood} corridor` : incident.confirmedOutcome;
   return (
     <span
       className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap ${cls}`}
-      title={`Estimated ${incident.priority}, actual ${actual} (${incident.confirmedOutcome})`}
+      title={`Estimated ${incident.priority}, actual ${incident.actualPriority} (${why})`}
     >
       <Icon />
       {label}
@@ -69,6 +69,30 @@ function EstimateSummary({ incidents }) {
       <Link to="/analytics" className="text-accent">Compare all three models →</Link>
     </div>
   );
+}
+
+const IMPACT_WORD = { High: "Fatal", Medium: "Injury", Low: "Damage only" };
+
+// The priority badge, with what it came from: estimated impact x the corridor's likelihood.
+function PriorityCell({ incident }) {
+  return (
+    <div className="flex flex-col items-start gap-0.5">
+      <Badge level={incident.priority} />
+      <span className="text-[11px] text-muted">
+        {incident.definition === "matrix"
+          ? `${IMPACT_WORD[incident.rfImpact] || "?"} · ${incident.likelihood}`
+          : "older rule (fatal = High)"}
+      </span>
+    </div>
+  );
+}
+
+const LEVEL = { High: 3, Medium: 2, Low: 1 };
+// "Most urgent first": High before Medium before Low; within a level, the crashes Random Forest thinks
+// most likely to be fatal come first, then the newest.
+function byUrgency(a, b) {
+  return (LEVEL[b.priority] - LEVEL[a.priority]) || ((b.rfFatalScore ?? -1) - (a.rfFatalScore ?? -1))
+    || (new Date(b.datetime) - new Date(a.datetime));
 }
 
 const statusChoices = ["All statuses", "Pending review", "Confirmed", "Included in training"];
@@ -144,6 +168,7 @@ export default function Records() {
   const [corridor, setCorridor] = useState("All corridors");
   const [status, setStatus] = useState("All statuses");
   const [priority, setPriority] = useState("All");
+  const [order, setOrder] = useState("Newest first");
 
   const corridorChoices = useMemo(
     () => ["All corridors", ...new Set(incidents.map((r) => r.corridor))],
@@ -156,8 +181,8 @@ export default function Records() {
       .filter((r) => corridor === "All corridors" || r.corridor === corridor)
       .filter((r) => priority === "All" || r.priority === priority)
       .filter((r) => status === "All statuses" || r.status === status)
-      .sort((a, b) => new Date(b.datetime) - new Date(a.datetime));
-  }, [incidents, range, corridor, priority, status]);
+      .sort(order === "Most urgent first" ? byUrgency : (a, b) => new Date(b.datetime) - new Date(a.datetime));
+  }, [incidents, range, corridor, priority, status, order]);
 
   const confirmedCount = incidents.filter((r) => r.status === "Confirmed").length;
 
@@ -204,6 +229,10 @@ export default function Records() {
           </select>
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="text-sm bg-elevated border border-border rounded-lg px-3 py-2">
             {statusChoices.map((s) => <option key={s}>{s}</option>)}
+          </select>
+          <select value={order} onChange={(e) => setOrder(e.target.value)} aria-label="Sort" className="text-sm bg-elevated border border-border rounded-lg px-3 py-2">
+            <option>Newest first</option>
+            <option>Most urgent first</option>
           </select>
         </div>
       </div>
@@ -252,7 +281,7 @@ export default function Records() {
                 <td className="py-3 border-b border-border last:border-0">{formatDateTime(r.datetime)}</td>
                 <td className="py-3 border-b border-border last:border-0">{r.corridor}</td>
                 <td className="py-3 border-b border-border last:border-0">{r.collisionType}</td>
-                <td className="py-3 border-b border-border last:border-0"><Badge level={r.priority} /></td>
+                <td className="py-3 border-b border-border last:border-0"><PriorityCell incident={r} /></td>
                 <td className="py-3 border-b border-border last:border-0">{r.loggedBy}</td>
                 <td className="py-3 border-b border-border last:border-0">
                   <StatusCell incident={r} isAdmin={isAdmin} onConfirm={handleConfirm} busy={busy} />
@@ -281,7 +310,7 @@ export default function Records() {
               </div>
               <div className="flex justify-between items-center py-2.5 border-b border-border">
                 <span className="text-xs text-muted">Priority</span>
-                <Badge level={r.priority} />
+                <PriorityCell incident={r} />
               </div>
               <div className="flex justify-between items-center py-2.5 border-b border-border">
                 <span className="text-xs text-muted">Logged By</span>
@@ -308,8 +337,11 @@ export default function Records() {
           <b className="text-ink">Confirmed</b> (an admin recorded what actually happened; it now also counts toward
           its corridor's priority ranking) →{" "}
           <b className="text-ink">Included in training</b> (exported as CSV for the next retraining run).
-          "Estimated Priority" is Random Forest's estimate at logging time; "Estimate vs outcome" checks it against
-          the confirmed outcome (Fatal = High, Injury = Medium, Damage only = Low).
+          "Estimated Priority" is Random Forest's estimate at logging time: its estimated impact (fatal, injury or
+          damage only) combined with the corridor's crash likelihood, and any fatal crash is High. "Estimate vs
+          outcome" checks it against the priority from the confirmed outcome on the same corridor. Incidents logged
+          before this rule keep the older one (fatal = High). "Most urgent first" lists High incidents first, the
+          ones most likely to be fatal at the top.
         </div>
       </Card>
     </>

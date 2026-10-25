@@ -22,9 +22,14 @@ function fromApi(i) {
     collisionType: i.collision_type,
     accidentFactor: i.accident_factor,
     vehicles: i.vehicle_counts || {},
-    priority: i.priority,          // Random Forest's estimate
+    priority: i.priority,          // Random Forest's estimated priority
     svmPriority: i.svm_priority,   // null for incidents logged before all three were saved
     nbPriority: i.nb_priority,
+    definition: i.priority_definition,   // "matrix" = likelihood x impact; "severity" = older rule (High = fatal)
+    likelihood: i.likelihood,            // the corridor's likelihood when it was logged
+    rfImpact: i.rf_impact,
+    rfFatalScore: i.rf_fatal_score,      // Random Forest's chance of a fatal crash (0-1), for sorting
+    actualPriority: i.actual_priority,   // once confirmed: the real priority under the same rule
     loggedBy: i.logged_by_name || "—",
     status: i.status,
     confirmedOutcome: i.confirmed_outcome,
@@ -70,9 +75,11 @@ export function IncidentsProvider({ children }) {
       collision_type: data.collisionType,
       accident_factor: data.accidentFactor,
       vehicles: data.vehicles,
-      priority: data.priority,
-      svm_priority: data.svmPriority,
-      nb_priority: data.nbPriority,
+      // Each model's estimated impact; the server adds the corridor's likelihood and works out the priority.
+      rf_impact: data.rfImpact,
+      svm_impact: data.svmImpact,
+      nb_impact: data.nbImpact,
+      rf_fatal_score: data.rfFatalScore,
       // "Logged by" is filled in by the server from the signed-in account.
     });
     setIncidents((prev) => [fromApi(saved), ...prev]);

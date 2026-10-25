@@ -11,9 +11,9 @@ A web app that shows Quezon City LGU staff which road corridors to prioritize ne
 | **Dashboard** | Which corridors are High, Medium and Low priority for next month, the corridors with the highest severity scores, and the corridors rising faster than the rest of the city |
 | **Risk Areas** | All 29 monitored corridors ranked, with each one's trend (▲ Rising, → Steady, ▼ Falling), search, priority and trend filters, and sorting |
 | **Map** | The corridors on a map, coloured by priority level, with each one's trend in its popup |
-| **Report Incident** | Staff log a crash; Random Forest, SVM and Naive Bayes each predict its priority level |
-| **Records** | Incidents staff have logged (stored in PostgreSQL). An admin records the real outcome, which then counts toward the corridor ranking, and exports confirmed incidents as CSV for retraining. Each confirmed incident shows whether the estimate was correct, underestimated or overestimated |
-| **Analytics** | Accuracy, precision, recall and feature importance of the three models on the test set, plus their live results on incidents logged in the app |
+| **Report Incident** | Staff log a crash; Random Forest, SVM and Naive Bayes each estimate its impact, which combined with the corridor's crash likelihood gives its priority level |
+| **Records** | Incidents staff have logged (stored in PostgreSQL). An admin records the real outcome, which then counts toward the corridor ranking, and exports confirmed incidents as CSV for retraining. Each confirmed incident shows whether the estimate was correct, underestimated or overestimated; incidents can be sorted most urgent first |
+| **Analytics** | How priority is decided (likelihood × impact) and how well each model's priority matched reality in 2025; accuracy, precision, recall and feature importance of the three models' impact estimates; their live results on incidents logged in the app |
 | **Accounts** *(admin only)* | Create staff accounts (with a one-time temporary password), reset passwords, disable access, see last sign-in |
 | **Settings** | Dark mode, English/Tagalog (navigation and headings only), model status, change your password |
 
@@ -21,19 +21,34 @@ A corridor's **priority level** comes from its **severity score** over the 12 mo
 
 ## How "priority" is defined
 
-The MMDA data has no priority column, so priority is taken from the recorded outcome of each crash:
+**Impact (what the models predict).** The MMDA data has no priority column, so each crash's impact is taken from its recorded outcome:
 
-| MMDA `Classification` | Priority |
+| MMDA `Classification` | Impact |
 |---|---|
 | Fatal | **High** |
 | Non Fatal Injury | **Medium** |
 | Damage to Property | **Low** |
 
-This is a proxy: it measures how bad the outcome turned out to be, not a case-by-case urgency assessment. The data is MMDA road crash records for Quezon City, 2022–2025 (128,827 records: 75.2% Low, 24.4% Medium, 0.36% High). The raw data is not included in this repository.
+This measures how bad the outcome turned out to be. The data is MMDA road crash records for Quezon City, 2022–2025 (128,827 records: 75.2% Low, 24.4% Medium, 0.36% High). The raw data is not included in this repository.
+
+**An incident's priority = likelihood × impact.** High priority shouldn't require a death, and a crash on a road where crashes keep happening matters more. So each logged incident's priority combines:
+
+- **Likelihood:** how often crashes happen on its corridor. The 29 corridors are ranked by number of crashes in the ranking's 12-month window; the top 10 are *Most likely*, the next 10 *Likely*, the rest *Unlikely*.
+- **Impact:** the models' estimate when the crash is reported; the real outcome once an admin confirms it.
+
+| Likelihood ↓ / Impact → | Damage only | Injury | Fatal |
+|---|---|---|---|
+| **Most likely** | Medium | High | High |
+| **Likely** | Low | Medium | High |
+| **Unlikely** | Low | Low | **High** (any fatal crash is High) |
+
+The matrix and the 10 / 10 / 9 split are the team's choices; the Highway Safety Manual leaves such cutoffs to the agency (AASHTO, 2010, §4.2.3, p. 4-10), and the results barely change with other splits (below). The logic is in `backend/app/priority.py`.
+
+**A corridor's priority** (Dashboard, Risk Areas, Map) is the separate 12-month severity ranking described above.
 
 ## Model results
 
-The thesis compares Random Forest, SVM and Naive Bayes, so all three get exactly the same treatment:
+These are the models' **impact** estimates (High = fatal), the hardest part to predict. The thesis compares Random Forest, SVM and Naive Bayes, so all three get exactly the same treatment:
 
 - **Split by year.** Trained on 2022–2023 (58,445 crashes), settings and cutoffs chosen on 2024, tested **once** on all 35,504 crashes from 2025 (106 fatal). This is how the app is used: models built on past years, applied to crashes that come later.
 - **Same inputs** for all three (85 in total), all known when a crash is reported: hour, minute, day, vehicle counts, engineered flags (night, rush hour, two-wheelers, motorcycle and bus/truck, hit pedestrian, ...), Month / Weather / Collision Type / Accident Factor as one column per value, and **street history**: how often crashes on the street, and on that street at that hour, were fatal in 2022–2023 (smoothed toward the citywide rate for streets with few crashes; for training crashes it is computed out-of-fold, so a crash never sees its own outcome).
@@ -55,6 +70,25 @@ Results on 2025:
 - On the 25,960 crashes on the 29 monitored corridors (what the app predicts), Random Forest scores 25.2% precision and 42.3% recall.
 
 Random Forest's top inputs: two-wheelers involved, motorcycle involved, motorcycle count, car count and hit-pedestrian crashes. Every number is in `backend/models/priority_metadata.yaml`, including the tuning results for all 18 settings.
+
+### Priority: likelihood × impact, tested on 2025
+
+The same models, combined with each corridor's likelihood (from its 2024 crash count, so nothing from 2025 is used to set it), on the 25,960 crashes on the 29 corridors in 2025. 17.2% of them were really High (about 372 a month), against 0.3% under fatal-only.
+
+| Model | Precision on High (95% range) | Recall on High | Accuracy | Flagged High per month |
+|---|---|---|---|---|
+| **Random Forest** | **71.9%** (70.4–73.3%) | 61.9% | **87.4%** | 320 |
+| SVM (linear) | 56.1% (54.9–57.2%) | **86.4%** | 83.8% | 572 |
+| Naive Bayes | 67.7% (65.7–69.6%) | 33.7% | 83.2% | 185 |
+
+Precision is higher than in the table above because High is much more common, not because the models changed. Checks run before adopting it:
+
+- **Stable likelihood levels:** from one year to the next, 86% of corridors kept their level (2022→23, 23→24, 24→25), and the corridors' crash-count ranking correlated at 0.96–0.97.
+- **Not sensitive to the split:** Random Forest's precision stays at 71.7–72.2% with the top quarter as Most likely, with only the top 5, or with injury on a Likely corridor counted as High.
+- **The fatal rule:** without it, 3 of the 71 fatal corridor crashes in 2025 (on Unlikely corridors) would only have been Medium; with it, all 71 are High, at no cost in precision.
+- **Workload:** about 12 High incidents a day across the corridors, against fewer than 1 under fatal-only. Records can sort them most urgent first (High, then Random Forest's chance of a fatal crash).
+
+The 95% ranges come from 1,000 bootstrap resamples of the 2025 corridor crashes. `train_models.py` writes these results to `priority_metadata.yaml` (`final_priority_2025_corridors`).
 
 ### Compared with the previous version
 
@@ -173,11 +207,12 @@ psql -U postgres -d qc_road_safety -f backend/db/02_seed_risk_areas.sql
 psql -U postgres -d qc_road_safety -f backend/db/03_corridor_monthly.sql
 psql -U postgres -d qc_road_safety -f backend/db/04_model_estimates.sql
 psql -U postgres -d qc_road_safety -f backend/db/05_auth.sql
+psql -U postgres -d qc_road_safety -f backend/db/06_priority_matrix.sql
 ```
 
 In pgAdmin, run the first two statements separately (`CREATE DATABASE` can't share a batch with other statements), then run the rest **connected to `qc_road_safety`**. The scripts are safe to run again.
 
-**Already set up an earlier version?** Run only the scripts you haven't run yet, in order: `03_corridor_monthly.sql` (monthly crash table), `04_model_estimates.sql` (saves all three models' estimates), `05_auth.sql` (sign-in). They leave your existing data alone.
+**Already set up an earlier version?** Run only the scripts you haven't run yet, in order: `03_corridor_monthly.sql` (monthly crash table), `04_model_estimates.sql` (saves all three models' estimates), `05_auth.sql` (sign-in), `06_priority_matrix.sql` (likelihood × impact priority). They leave your existing data alone; incidents logged before 06 keep their older priority (fatal = High).
 
 ### 2. Backend
 
@@ -244,7 +279,7 @@ To open the app from another device on your network, use the computer's IP addre
 
 ### Logged incidents
 
-1. Staff log a crash on **Report Incident**. It appears in **Records** as *Pending review*, with the models' estimate. It doesn't affect anything else yet.
+1. Staff log a crash on **Report Incident**. It appears in **Records** as *Pending review*, with each model's estimated impact, the corridor's likelihood and the resulting priority. It doesn't affect anything else yet.
 2. When the real outcome is known, an admin picks Fatal / Non Fatal Injury / Damage to Property in **Records** and confirms it (*Confirmed*). From then on it counts toward its corridor's severity score right away (unless it's dated before the ranking's 12-month window).
 3. The admin clicks **Export for retraining**. The CSV uses the same column names as the MMDA data, and the rows become *Included in training*.
 4. Append those rows to the historical dataset and run `python scripts/train_models.py <folder with the raw Excel files>` (see *Model results*). It writes the models, cutoffs, street history and metadata into `backend/models/`. If the new data adds a year, move the split in the script forward (for example train 2023–2024, choose on 2025, test on 2026). Then run `python scripts/build_form_options.py <same folder>`, update the numbers in `frontend/src/data/modelResults.js` from `priority_metadata.yaml`, and restart the API. Keep scikit-learn at the version you trained with and update `requirements.txt` to match.
@@ -275,7 +310,8 @@ The tests run against a **separate test database**, so your real data is never t
 
 - **Sign-in is prototype-grade.** Passwords are hashed and sessions are server-side, but there is no email-based password reset (an admin resets it), no two-factor sign-in, and the wrong-password lockout is kept in memory, so it resets when the API restarts. Run it over HTTPS (`COOKIE_SECURE=true`) before putting it on the internet.
 - **Location enters only as street history.** The models know how often crashes on a street were fatal in 2022–2023, not the road's design, speed limit or traffic volume. The history is fixed at training time and only updates when the models are retrained.
-- **"High" is a weak alert.** Precision on High is low (table above), so most High flags are false alarms. The percentages shown are model scores, not real-world probabilities; that's why each model has its own High cutoff (Random Forest flags High from 20.0%). Naive Bayes is judged by its likelihood score rather than a percentage, because its probabilities round to 0% or 100%.
+- **The priority rule is a choice.** The likelihood × impact matrix and the 10 / 10 / 9 split were set by the team; other reasonable splits give nearly the same results, but they are not taken from a standard. Likelihood is relative to the 29 corridors (no traffic volumes are available to compute crash rates), and it only changes as the 12-month window moves.
+- **"High" is a weak alert for single fatal crashes.** Precision on High is low (table above), so most High flags are false alarms. The percentages shown are model scores, not real-world probabilities; that's why each model has its own High cutoff (Random Forest flags High from 20.0%). Naive Bayes is judged by its likelihood score rather than a percentage, because its probabilities round to 0% or 100%.
 - **Old records keep old estimates.** Incidents logged before the model update show the estimate the first models gave at the time.
 - **The ranking looks back, not ahead.** It assumes the worst corridors of the last 12 months stay the worst next month. That held about 9 in 10 times in 2025, but it can't anticipate a sudden change on a corridor. It was tested on one year only.
 - **Trend arrows have a hard line.** A corridor just under the 15-point line can flip to Rising with one more confirmed incident, and a Rising arrow on a quiet road can rest on a handful of crashes. The tooltip and Map popup show the actual numbers behind each arrow.

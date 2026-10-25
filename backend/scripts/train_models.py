@@ -16,6 +16,9 @@ A fair comparison: the three models get exactly the same treatment.
   5. Cutoff: the High cutoff that maximises F2 on 2024 (recall weighted above precision).
   6. Evaluation: once, on 2025. Also on 2025 corridor crashes only (what the app predicts), and
      without the street history (to measure what location adds).
+  7. Final priority (likelihood x impact, app/priority.py) on 2025 corridor crashes: each corridor's
+     likelihood comes from its 2024 crash count (top 10 Most likely, next 10 Likely, rest Unlikely),
+     the impact from each model's estimate, compared with the priority from the real outcome.
 The deployed models are exactly the evaluated ones (trained on 2022-2023).
 
 Writes: priority_<model>.pkl, priority_model_config.json (inputs, categories, cutoffs),
@@ -44,6 +47,7 @@ from sklearn.svm import LinearSVC
 warnings.filterwarnings("ignore")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
+from app.priority import final_priority, level_for_rank  # noqa: E402
 from app.ml.features import (  # noqa: E402
     CATEGORY_COLUMNS, CLASSES, HISTORY_COLUMNS, VEHICLE_FIELDS, build_features, category_value, decide,
     feature_columns, history_features, make_history, model_scores, street_key,
@@ -148,11 +152,35 @@ def corridors():
     return [c.replace("''", "'") for c in re.findall(r"VALUES \('((?:[^']|'')*)'", seed)]
 
 
-def on_corridor(d):
-    """Same matching as build_corridor_monthly.py (the ranking)."""
+def corridor_of(d):
+    """Corridor name for each crash (None if not on one), matched like build_corridor_monthly.py (the ranking)."""
     name = d["Street"].astype(str).str.strip().str.replace(r"\s+", " ", regex=True)
     name = name.str.replace(r"\s*\((NB|SB|EB|WB)\)$", "", regex=True)
-    return name.isin(set(corridors())).values
+    return name.where(name.isin(set(corridors())))
+
+
+def on_corridor(d):
+    return corridor_of(d).notna().values
+
+
+def corridor_likelihood(d, year):
+    """Likelihood level per corridor from its crash count in one year (app/priority.py)."""
+    corr = corridor_of(d)
+    counts = d[(d["Year"] == year) & corr.notna()].groupby(corr).size()
+    order = sorted(counts.items(), key=lambda t: (-t[1], t[0]))
+    return {c: level_for_rank(i) for i, (c, _) in enumerate(order, start=1)}
+
+
+def evaluate_final_priority(pred_impact, y_true, likelihood, months):
+    actual = np.array([final_priority(l, v) for l, v in zip(likelihood, y_true)])   # priority labels = impact levels
+    pred = np.array([final_priority(l, v) for l, v in zip(likelihood, pred_impact)])
+    flagged, real = pred == "High", actual == "High"
+    tp = int((flagged & real).sum())
+    return dict(high_precision=tp / max(int(flagged.sum()), 1), high_recall=tp / int(real.sum()),
+                accuracy=float((pred == actual).mean()), high_flagged=int(flagged.sum()), high_caught=tp,
+                high_total=int(real.sum()), high_share=float(real.mean()),
+                flagged_high_per_month=float(flagged.sum() / months), actual_high_per_month=float(real.sum() / months),
+                fatal_kept_high=int(((y_true == "High") & real).sum()), fatal_total=int((y_true == "High").sum()))
 
 
 def choose_categories(d_train):
@@ -240,6 +268,8 @@ def main():
           f"{len(cols)} inputs")
 
     no_hist = [i for i, c in enumerate(cols) if c not in HISTORY_COLUMNS]
+    d["corridor"] = corridor_of(d)
+    likelihood_2024 = corridor_likelihood(d, VALIDATION_YEAR)   # the year before the test year
     Xv = X.values
     config = {"split": {"train_years": list(TRAIN_YEARS), "validation_year": VALIDATION_YEAR, "test_year": TEST_YEAR},
               "feature_columns": cols, "categories": cats, "history_file": "priority_street_history.json",
@@ -269,6 +299,9 @@ def main():
         if key == "random_forest":
             imp = sorted(zip(cols, model.feature_importances_), key=lambda t: -t[1])
             r["top_features"] = [(n, round(float(v) * 100, 1)) for n, v in imp[:10]]
+        cmask = te & corr
+        lik = d.loc[cmask, "corridor"].map(likelihood_2024).values
+        r["final_priority"] = evaluate_final_priority(decide(model_scores(model, Xv[cmask]), cutoff), y[cmask], lik, 12)
         results[key] = r
         joblib.dump(model, os.path.join(MODELS_DIR, f"priority_{key}.pkl"), compress=3)
         config["models"][key] = {"file": f"priority_{key}.pkl", "high_cutoff": cutoff,
@@ -308,6 +341,10 @@ def write_metadata(results, tuning, d, tr, va, te, corr, n_inputs):
         lines += [f"  {key}:", f"    file: priority_{key}.pkl", f"    setting: '{r['setting']}'",
                   f"    high_cutoff: {r['high_cutoff']!r}", f"    validation_average_precision: {r['validation_average_precision']:.6f}"]
         lines += [f"    {k}: {fmt(v)}" for k, v in r["test"].items()]
+    lines.append("final_priority_2025_corridors:  # likelihood (2024 crash counts) x impact, fatal always High")
+    for key, r in results.items():
+        lines.append(f"  {key}:")
+        lines += [f"    {k}: {fmt(v)}" for k, v in r["final_priority"].items()]
     for section, title in (("test_corridors", "test_on_corridors_only"), ("test_without_history", "test_without_street_history")):
         lines.append(f"{title}:")
         for key, r in results.items():

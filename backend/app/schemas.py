@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .ml.predictor import VEHICLE_FIELDS
 
@@ -26,6 +26,8 @@ class CorridorRankOut(BaseModel):
     trend_change_pct: Optional[float] = None         # this corridor's own change in severity score, %
     trend_recent_score: int
     trend_before_score: int
+    likelihood: Literal["Most likely", "Likely", "Unlikely"]   # by crash count in the window (app/priority.py)
+    likelihood_rank: int         # 1 = most crashes
     total_incidents: int         # all of 2022-2025, for context
     latitude: Optional[float] = None
     longitude: Optional[float] = None
@@ -63,9 +65,16 @@ class IncidentCreate(BaseModel):
     collision_type: str
     accident_factor: str
     vehicles: Dict[str, int] = Field(default_factory=dict)
-    priority: Priority                                  # Random Forest's estimate (the one shown as "Estimated Priority")
-    svm_priority: Optional[Priority] = None             # SVM's estimate
-    nb_priority: Optional[Priority] = None              # Naive Bayes's estimate
+    # Each model's estimated IMPACT (High = fatal, Medium = injury, Low = damage only). The server adds the
+    # corridor's likelihood and works out each model's priority (app/priority.py).
+    rf_impact: Optional[Priority] = None
+    svm_impact: Optional[Priority] = None
+    nb_impact: Optional[Priority] = None
+    rf_fatal_score: Optional[float] = Field(default=None, ge=0, le=1)   # Random Forest's chance of fatal, for sorting
+    # Older clients sent the priority directly (High = fatal). Still accepted when no impact is sent.
+    priority: Optional[Priority] = None
+    svm_priority: Optional[Priority] = None
+    nb_priority: Optional[Priority] = None
     # Ignored: the server records the signed-in account. Kept optional so older clients still work.
     logged_by_name: Optional[str] = None
 
@@ -73,6 +82,12 @@ class IncidentCreate(BaseModel):
     @classmethod
     def check_vehicles(cls, v):
         return _check_vehicles(v)
+
+    @model_validator(mode="after")
+    def needs_an_estimate(self):
+        if self.rf_impact is None and self.priority is None:
+            raise ValueError("Send the models' estimated impact (rf_impact) for this incident.")
+        return self
 
 
 class IncidentConfirm(BaseModel):
@@ -89,9 +104,16 @@ class IncidentOut(BaseModel):
     collision_type: Optional[str] = None
     accident_factor: Optional[str] = None
     vehicle_counts: Dict[str, int] = Field(default_factory=dict)
-    priority: Priority
+    priority: Priority                       # Random Forest's estimated priority ("Estimated Priority")
     svm_priority: Optional[Priority] = None
     nb_priority: Optional[Priority] = None
+    priority_definition: str = "severity"    # "matrix" = likelihood x impact; "severity" = older rule, High = fatal
+    likelihood: Optional[str] = None         # the corridor's likelihood when it was logged
+    rf_impact: Optional[Priority] = None
+    svm_impact: Optional[Priority] = None
+    nb_impact: Optional[Priority] = None
+    rf_fatal_score: Optional[float] = None
+    actual_priority: Optional[Priority] = None   # once confirmed: the real priority under the same rule
     logged_by_name: Optional[str] = None
     status: str
     confirmed_outcome: Optional[Outcome] = None

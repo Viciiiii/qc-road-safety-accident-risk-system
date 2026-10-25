@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import Card from "../components/ui/Card";
 import {
   modelMetrics, previousMetrics, withoutHistory, featureImportance, TEST_CRASHES, TEST_FATAL, FATAL_BASE_RATE,
-  STREET_HISTORY_IMPORTANCE,
+  STREET_HISTORY_IMPORTANCE, finalPriorityMetrics, FINAL_TEST, FINAL_HIGH_SHARE,
 } from "../data/modelResults";
 import { useLanguage } from "../i18n/LanguageContext";
 import { useIncidents } from "../incidents/IncidentsContext";
@@ -36,10 +36,11 @@ function MetricList({ rows, colorClass, max = 100, suffix = "%" }) {
   );
 }
 
+// Test-set accuracy of each model's priority (likelihood x impact), shown next to the live results.
 const TEST_ACCURACY = {
-  "Random Forest": modelMetrics.randomForest.accuracy,
-  SVM: modelMetrics.svm.accuracy,
-  "Naive Bayes": modelMetrics.naiveBayes.accuracy,
+  "Random Forest": finalPriorityMetrics.randomForest.accuracy,
+  SVM: finalPriorityMetrics.svm.accuracy,
+  "Naive Bayes": finalPriorityMetrics.naiveBayes.accuracy,
 };
 
 // Each model's estimates on incidents staff logged, checked against the outcome an admin confirmed.
@@ -117,6 +118,56 @@ function LiveResults() {
   );
 }
 
+const MATRIX_ROWS = [
+  ["Most likely", "Medium", "High", "High"],
+  ["Likely", "Low", "Medium", "High"],
+  ["Unlikely", "Low", "Low", "High*"],
+];
+
+// The priority the app shows and saves: the corridor's crash likelihood x the crash's estimated impact.
+function FinalPriority() {
+  const cell = "py-2 pr-4 border-b border-border";
+  const tone = { High: "text-high font-semibold", "High*": "text-high font-semibold", Medium: "text-med font-semibold", Low: "text-low font-semibold" };
+  return (
+    <Card className="mb-6">
+      <div className="text-[15px] font-semibold">Priority = likelihood × impact</div>
+      <div className="text-xs text-muted mb-4">How each incident's priority is decided</div>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-5">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm border-collapse min-w-[300px]">
+            <thead>
+              <tr>
+                {["Likelihood ↓  Impact →", "Damage only", "Injury", "Fatal"].map((h) => (
+                  <th key={h} className="text-left font-medium text-muted text-xs pb-2 pr-4 border-b border-border">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {MATRIX_ROWS.map(([lik, ...cells]) => (
+                <tr key={lik}>
+                  <td className={`${cell} font-medium`}>{lik}</td>
+                  {cells.map((c, i) => <td key={i} className={`${cell} ${tone[c]}`}>{c}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="text-[12.5px] text-muted leading-relaxed">
+          <p className="mb-2">
+            <b className="text-ink">Likelihood</b>: the 29 corridors ranked by number of crashes in the last 12 months;
+            the top 10 are Most likely, the next 10 Likely, the rest Unlikely.
+          </p>
+          <p className="mb-2">
+            <b className="text-ink">Impact</b>: each model's estimate of how serious the crash is (fatal, injury or
+            damage only). Once an admin confirms the outcome, the real impact gives the real priority.
+          </p>
+          <p>*Any fatal crash is High; the matrix alone would make it Medium on an Unlikely corridor.</p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 // Before/after the model update, on the same held-out test set.
 function ModelUpdate() {
   const cell = "py-2.5 pr-4 border-b border-border";
@@ -126,7 +177,7 @@ function ModelUpdate() {
   };
   return (
     <Card className="mb-6">
-      <div className="text-[15px] font-semibold">Model update: before vs after</div>
+      <div className="text-[15px] font-semibold">Model update: before vs after (per-crash impact)</div>
       <div className="text-xs text-muted mb-4">
         Both trained on 2022–2023 and tested on the same {TEST_CRASHES.toLocaleString()} crashes from 2025 ({TEST_FATAL} fatal).
         After = the same inputs for all three models, including each street's crash history, with settings and cutoffs
@@ -170,12 +221,60 @@ function ModelUpdate() {
   );
 }
 
+// The model's estimate of a crash's impact on its own (High = fatal), before likelihood is applied.
+function PerCrashImpact() {
+  const cell = "py-2.5 pr-4 border-b border-border";
+  return (
+    <Card className="mb-6">
+      <div className="text-[15px] font-semibold">Per-crash impact: predicting fatal crashes</div>
+      <div className="text-xs text-muted mb-4">
+        How well each model estimates a crash's impact on its own, before the corridor's likelihood is applied. Here
+        High means fatal. Tested on all {TEST_CRASHES.toLocaleString()} crashes from 2025 ({TEST_FATAL} fatal)
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm border-collapse min-w-[620px]">
+          <thead>
+            <tr>
+              {["Model", "Accuracy", "Precision (fatal)", "Recall (fatal)", "PR-AUC", "Fatal called Low"].map((h) => (
+                <th key={h} className="text-left font-medium text-muted text-xs pb-2.5 pr-4 border-b border-border">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {models.map((m) => {
+              const a = modelMetrics[m.key];
+              return (
+                <tr key={m.key}>
+                  <td className={`${cell} font-medium`}>{m.label}</td>
+                  <td className={cell}>{a.accuracy.toFixed(1)}%</td>
+                  <td className={cell}>{a.highPrecision.toFixed(1)}%</td>
+                  <td className={cell}>{a.highRecall.toFixed(1)}%</td>
+                  <td className={cell}>{a.prAuc.toFixed(3)}</td>
+                  <td className={cell}>{a.fatalCalledLow} of {TEST_FATAL}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="text-[11.5px] text-muted bg-surface rounded-lg px-2.5 py-2 mt-3.5 leading-relaxed">
+        Only {FATAL_BASE_RATE}% of crashes in 2025 were fatal, so a random guess would be right {FATAL_BASE_RATE}% of the
+        time. Random Forest's {modelMetrics.randomForest.highPrecision}% is about{" "}
+        {Math.round(modelMetrics.randomForest.highPrecision / FATAL_BASE_RATE)}× better than chance. It can't go much
+        higher because the records don't hold speed, helmet use, victim age or response time. These are the same models
+        as in the charts above; the charts are higher because High there also covers injury crashes on busy corridors.
+      </div>
+    </Card>
+  );
+}
+
 export default function Analytics() {
   const { t } = useLanguage();
-  const accuracyRows = models.map((m) => ({ label: m.label, value: modelMetrics[m.key].accuracy }));
-  const precisionRows = models.map((m) => ({ label: m.label, value: modelMetrics[m.key].highPrecision }));
-  const recallRows = models.map((m) => ({ label: m.label, value: modelMetrics[m.key].highRecall }));
+  const rowsOf = (field) => models.map((m) => ({ label: m.label, value: finalPriorityMetrics[m.key][field] }));
   const featureRows = featureImportance.map((f) => ({ label: f.feature, value: f.value }));
+  const rf = finalPriorityMetrics.randomForest;
+  const svm = finalPriorityMetrics.svm;
+  const nb = finalPriorityMetrics.naiveBayes;
 
   return (
     <>
@@ -184,38 +283,40 @@ export default function Analytics() {
         <p className="text-sm text-muted mt-1">{t("analytics_subtitle")}</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mb-6">
+      <FinalPriority />
+
+      <div className="text-[15px] font-semibold mb-1">How well each model's priority matched the real priority</div>
+      <div className="text-xs text-muted mb-3.5">
+        Trained on 2022–2023, tested on the {FINAL_TEST.crashes.toLocaleString()} crashes on the 29 corridors in 2025.
+        Each corridor's likelihood came from its 2024 crash count, so nothing from 2025 was used to set it
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mb-3.5">
         <Card>
           <div className="text-[15px] font-semibold">Overall accuracy</div>
-          <div className="text-xs text-muted mb-4">
-            Trained on 2022–2023, tested on all {TEST_CRASHES.toLocaleString()} crashes from 2025
-          </div>
-          <MetricList rows={accuracyRows} colorClass="bg-accent" />
+          <div className="text-xs text-muted mb-4">% of crashes given the right priority</div>
+          <MetricList rows={rowsOf("accuracy")} colorClass="bg-accent" />
         </Card>
         <Card>
           <div className="text-[15px] font-semibold">Precision on High priority</div>
           <div className="text-xs text-muted mb-4">Of everything flagged High, % actually High</div>
-          <MetricList rows={precisionRows} colorClass="bg-high" />
-          <div className="text-[11.5px] text-muted bg-surface rounded-lg px-2.5 py-2 mt-3.5 leading-relaxed">
-            Only {FATAL_BASE_RATE}% of crashes in 2025 were fatal, so a random guess would be right {FATAL_BASE_RATE}% of
-            the time. Random Forest's {modelMetrics.randomForest.highPrecision}% is about{" "}
-            {Math.round(modelMetrics.randomForest.highPrecision / FATAL_BASE_RATE)}× better than chance. It can't go
-            much higher because the records don't hold speed, helmet use, victim age or response time.
-          </div>
+          <MetricList rows={rowsOf("highPrecision")} colorClass="bg-high" />
+        </Card>
+        <Card>
+          <div className="text-[15px] font-semibold">Recall on High priority</div>
+          <div className="text-xs text-muted mb-4">Of all actual High-priority crashes, % caught</div>
+          <MetricList rows={rowsOf("highRecall")} colorClass="bg-low" />
         </Card>
       </div>
+      <div className="text-[11.5px] text-muted bg-surface rounded-lg px-2.5 py-2 mb-6 leading-relaxed">
+        {FINAL_HIGH_SHARE}% of corridor crashes were really High (about {FINAL_TEST.actualPerMonth} a month), so
+        flagging High at random would be right {FINAL_HIGH_SHARE}% of the time. Random Forest is the most balanced:{" "}
+        {rf.highPrecision}% of its High flags were right and it caught {rf.highRecall}% of High crashes, flagging about{" "}
+        {rf.perMonth} a month. SVM catches the most ({svm.highRecall}%) but flags about {svm.perMonth} a month, so more of
+        its alarms are false. Naive Bayes is fairly precise ({nb.highPrecision}%) but misses about two-thirds of High
+        crashes. Every fatal crash is High under the matrix.
+      </div>
 
-      <Card className="mb-6">
-        <div className="text-[15px] font-semibold">Recall on High priority</div>
-        <div className="text-xs text-muted mb-4">Of all actual High-priority incidents, % correctly caught</div>
-        <MetricList rows={recallRows} colorClass="bg-low" />
-        <div className="text-[11.5px] text-muted bg-surface rounded-lg px-2.5 py-2 mt-3.5 leading-relaxed">
-          Trade-off: SVM catches the most fatal crashes and calls the fewest of them Low (
-          {modelMetrics.svm.fatalCalledLow} vs {modelMetrics.randomForest.fatalCalledLow} for Random Forest), but most of
-          its High flags are false alarms. Random Forest is the most precise and the most balanced. Naive Bayes is the
-          weakest: it looked fine on 2024 but dropped on 2025, since it assumes every input is independent.
-        </div>
-      </Card>
+      <PerCrashImpact />
 
       <ModelUpdate />
 
@@ -228,7 +329,7 @@ export default function Analytics() {
         <div className="text-[11.5px] text-muted bg-surface rounded-lg px-2.5 py-2 mt-3.5 leading-relaxed">
           Street history (how often crashes on the street, and on it at that hour, were fatal in 2022–2023) is{" "}
           {STREET_HISTORY_IMPORTANCE}% of the model's importance across its four inputs, yet it matters: without it,
-          Random Forest's precision drops from {modelMetrics.randomForest.highPrecision.toFixed(1)}% to{" "}
+          Random Forest's precision on fatal crashes drops from {modelMetrics.randomForest.highPrecision.toFixed(1)}% to{" "}
           {withoutHistory.randomForest.highPrecision.toFixed(1)}% and its PR-AUC from{" "}
           {modelMetrics.randomForest.prAuc.toFixed(3)} to {withoutHistory.randomForest.prAuc.toFixed(3)}.
         </div>

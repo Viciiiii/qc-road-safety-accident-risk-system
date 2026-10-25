@@ -1,10 +1,14 @@
 from datetime import datetime
 from typing import Dict
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field, field_validator
 
+from ..database import get_db
 from ..ml.predictor import VEHICLE_FIELDS, InvalidInput, get_predictor
+from ..priority import final_priority
+from ..ranking import NoMonthlyData, corridor_likelihood
 
 router = APIRouter(prefix="/api", tags=["predictions"])
 
@@ -43,9 +47,11 @@ def form_options():
 
 
 @router.post("/predict-incident")
-def predict_incident(body: PredictRequest):
+def predict_incident(body: PredictRequest, db: Session = Depends(get_db)):
+    """Each model's estimated impact (how serious), the corridor's likelihood (how often crashes happen there)
+    and the resulting priority (app/priority.py). "label" is the priority."""
     try:
-        return _predictor().predict(
+        out = _predictor().predict(
             when=body.incident_datetime,
             weather=body.weather,
             collision_type=body.collision_type,
@@ -55,3 +61,12 @@ def predict_incident(body: PredictRequest):
         )
     except InvalidInput as exc:
         raise HTTPException(422, str(exc))
+    try:
+        likelihood = corridor_likelihood(db, body.corridor)
+    except NoMonthlyData as exc:
+        raise HTTPException(503, str(exc))
+    for p in out["predictions"].values():
+        p["impact"] = p["label"]
+        p["priority"] = p["label"] = final_priority(likelihood["level"], p["impact"])
+    out["likelihood"] = likelihood
+    return out

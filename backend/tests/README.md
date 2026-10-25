@@ -4,8 +4,9 @@
 |---|---|
 | `test_ranking_and_incidents.py` | The corridor ranking and trends (scores and arrows recounted with SQL, tiers, window, how confirmed logs move the trend) and the incident flow: validation, pending incidents don't count, confirmed ones do (including ones newer than the MMDA data), correcting an outcome, export |
 | `test_auth.py` | Sign-in and sessions: wrong/unknown email look the same, email any case and password exact, httpOnly cookie, 8-hour and 30-day sessions, hashed tokens and passwords, staff vs admin permissions, temporary passwords, change/reset password, disabling, expiry, the 5-attempt lockout, sign out |
-| `test_predict.py` | The prediction endpoint: three models, each applying its own High cutoff; the corridor changes the estimate; bad input rejected |
-| `test_model_parity.py` | *(optional)* The deployed models score exactly what `priority_metadata.yaml` reports on the 2025 test year (35,504 crashes), and the API gives the same answer as the training pipeline |
+| `test_predict.py` | The prediction endpoint: three models, each applying its own High cutoff; the corridor changes the estimate; each model's priority = likelihood × impact; bad input rejected |
+| `test_priority.py` | Likelihood levels (10 / 10 / 9, recounted with SQL), the 9 cells of the matrix and the fatal rule, and how logged incidents save their priority and check it once confirmed (older-style incidents keep fatal = High) |
+| `test_model_parity.py` | *(optional)* The deployed models score exactly what `priority_metadata.yaml` reports on the 2025 test year (35,504 crashes), including the likelihood × impact priority on corridor crashes, and the API gives the same answer as the training pipeline |
 
 ## One-time setup: a separate test database
 
@@ -19,7 +20,7 @@ The tests delete incidents and staff accounts, so they **refuse to run on your r
    ```sql
    GRANT ALL ON SCHEMA public TO csrp2_app;
    ```
-3. Still connected to `qc_road_safety_test`, run `db/01_create_tables.sql` to `db/05_auth.sql`, in order.
+3. Still connected to `qc_road_safety_test`, run `db/01_create_tables.sql` to `db/06_priority_matrix.sql`, in order.
 
 Then install the test packages (backend folder, venv active):
 

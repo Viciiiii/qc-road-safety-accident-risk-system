@@ -12,6 +12,10 @@ Unconfirmed incidents never count - they only have a model's estimate.
 Corridors are ranked by score: the top 10 are High priority, the next 10 Medium,
 the rest Low.
 
+Each corridor also gets a crash likelihood (app/priority.py): ranked by number of crashes in
+the same window, the top 10 are "Most likely", the next 10 "Likely", the rest "Unlikely".
+It is the likelihood half of an incident's priority (likelihood x impact).
+
 Each corridor also gets a trend: is it getting worse faster than the rest of the city?
 Its severity score for the last 6 months of MMDA data is compared with the 6 months
 before, and that change is compared with the citywide change. Rising = at least 15
@@ -30,6 +34,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import models
+from .priority import OUTSIDE_CORRIDORS, level_for_rank
 
 WEIGHTS = {"damage": 1, "injury": 3, "fatal": 10}
 OUTCOME_KEY = {"Damage to Property": "damage", "Non Fatal Injury": "injury", "Fatal": "fatal"}
@@ -146,6 +151,10 @@ def compute_ranking(db: Session) -> dict:
     for i, c in enumerate(corridors, start=1):
         c["rank"] = i
         c["risk_level"] = tier_for_rank(i)
+    # Likelihood: crash count only (how often), ties broken by name
+    for i, c in enumerate(sorted(corridors, key=lambda c: (-c["crashes"], c["corridor"])), start=1):
+        c["likelihood_rank"] = i
+        c["likelihood"] = level_for_rank(i)
 
     return {
         "window_start": window_start.isoformat(),
@@ -160,3 +169,15 @@ def compute_ranking(db: Session) -> dict:
         "city_change_pct": round(city_change * 100, 1),
         "corridors": corridors,
     }
+
+
+def corridor_likelihood(db: Session, corridor: str) -> dict:
+    """A corridor's likelihood level right now (same 12-month window as the ranking)."""
+    ranking = compute_ranking(db)
+    base = {"corridors": len(ranking["corridors"]), "window_start": ranking["window_start"],
+            "data_through": ranking["data_through"]}
+    for c in ranking["corridors"]:
+        if c["corridor"] == corridor:
+            return {"level": c["likelihood"], "rank": c["likelihood_rank"], "crashes": c["crashes"],
+                    "monitored": True, **base}
+    return {"level": OUTSIDE_CORRIDORS, "rank": None, "crashes": None, "monitored": False, **base}

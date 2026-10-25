@@ -1,8 +1,9 @@
 from sqlalchemy import (
-    Column, Integer, String, Boolean, Date, DateTime, Numeric, ForeignKey, JSON, func
+    Column, Integer, String, Boolean, Date, DateTime, Float, Numeric, ForeignKey, JSON, func
 )
 from sqlalchemy.orm import relationship
 from .database import Base
+from .priority import actual_priority
 
 
 class User(Base):
@@ -48,6 +49,15 @@ class Incident(Base):
     # logged before that script was added.
     svm_priority = Column(String(10))
     nb_priority = Column(String(10))
+    # Likelihood x impact (db/06_priority_matrix.sql, app/priority.py). For "matrix" incidents the three
+    # *_priority columns hold each model's priority, and *_impact its estimated impact. Incidents logged
+    # before stay "severity": their priority is the impact itself (High = fatal).
+    priority_definition = Column(String(20), nullable=False, default="severity")
+    likelihood = Column(String(15))
+    rf_impact = Column(String(10))
+    svm_impact = Column(String(10))
+    nb_impact = Column(String(10))
+    rf_fatal_score = Column(Float)
     logged_by_user_id = Column(Integer, ForeignKey("users.id"))
     # Display name of whoever logged it, kept as text so it survives later name changes
     # (added by db/03_corridor_monthly.sql). logged_by_user_id links to the account.
@@ -57,6 +67,10 @@ class Incident(Base):
     created_at = Column(DateTime, server_default=func.now())
 
     logged_by = relationship("User", back_populates="incidents")
+
+    @property
+    def actual_priority(self):
+        return actual_priority(self.priority_definition, self.likelihood, self.confirmed_outcome)
 
 
 class RiskArea(Base):

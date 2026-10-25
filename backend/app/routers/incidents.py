@@ -4,6 +4,10 @@ Staff-logged incidents, stored in PostgreSQL so every computer sees the same Rec
 Flow: Pending review -> Confirmed (admin records the real outcome) -> Included in training
 (exported for retraining). Confirmed incidents also count toward the corridor ranking.
 
+Priority = likelihood x impact (app/priority.py). The client sends each model's estimated impact;
+the server looks up the corridor's likelihood now and works out each model's priority, so the
+saved priority always follows the rule.
+
 Anyone signed in can list and log incidents; only an admin can confirm outcomes or export.
 """
 from datetime import datetime, timedelta
@@ -15,6 +19,8 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..auth import current_user, require_admin
 from ..database import get_db
+from ..priority import final_priority
+from ..ranking import NoMonthlyData, corridor_likelihood
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -41,6 +47,20 @@ def create_incident(body: schemas.IncidentCreate, user: models.User = Depends(cu
     when = body.incident_datetime.replace(tzinfo=None)
     if when > datetime.now() + timedelta(days=1):
         raise HTTPException(422, "The incident date can't be in the future.")
+    if body.rf_impact is not None:
+        try:
+            likelihood = corridor_likelihood(db, body.corridor)["level"]
+        except NoMonthlyData as exc:
+            raise HTTPException(503, str(exc))
+        estimates = dict(priority_definition="matrix", likelihood=likelihood,
+                         rf_impact=body.rf_impact, svm_impact=body.svm_impact, nb_impact=body.nb_impact,
+                         rf_fatal_score=body.rf_fatal_score,
+                         priority=final_priority(likelihood, body.rf_impact),
+                         svm_priority=final_priority(likelihood, body.svm_impact) if body.svm_impact else None,
+                         nb_priority=final_priority(likelihood, body.nb_impact) if body.nb_impact else None)
+    else:   # older clients: the priority itself, High = fatal
+        estimates = dict(priority_definition="severity", priority=body.priority,
+                         svm_priority=body.svm_priority, nb_priority=body.nb_priority)
     inc = models.Incident(
         corridor=body.corridor,
         incident_datetime=when,
@@ -48,9 +68,7 @@ def create_incident(body: schemas.IncidentCreate, user: models.User = Depends(cu
         collision_type=body.collision_type,
         accident_factor=body.accident_factor,
         vehicle_counts=body.vehicles,
-        priority=body.priority,
-        svm_priority=body.svm_priority,
-        nb_priority=body.nb_priority,
+        **estimates,
         logged_by_user_id=user.id,
         logged_by_name=user.name,          # from the signed-in account, not from the request
         status="Pending review",

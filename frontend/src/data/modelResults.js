@@ -18,6 +18,16 @@ export const previousMetrics = {
 };
 // Random Forest without the street-history inputs (same setting, same test): what location adds.
 export const withoutHistory = { randomForest: { highPrecision: 17.0, highRecall: 43.4, prAuc: 0.207 } };
+// The priority the app shows: likelihood x impact (backend/app/priority.py), on the 25,960 crashes on the
+// 29 corridors in 2025 (each corridor's likelihood from its 2024 crash count). Same models as above.
+// backend/models/priority_metadata.yaml -> final_priority_2025_corridors
+export const finalPriorityMetrics = {
+  randomForest: { highPrecision: 71.9, highRecall: 61.9, accuracy: 87.4, perMonth: 320 },
+  svm: { highPrecision: 56.1, highRecall: 86.4, accuracy: 83.8, perMonth: 572 },
+  naiveBayes: { highPrecision: 67.7, highRecall: 33.7, accuracy: 83.2, perMonth: 185 },
+};
+export const FINAL_TEST = { crashes: 25960, high: 4461, actualPerMonth: 372 };
+export const FINAL_HIGH_SHARE = 17.2; // % of those crashes whose real priority was High
 export const TEST_CRASHES = 35504;
 export const TEST_FATAL = 106;
 export const FATAL_BASE_RATE = 0.3; // % of 2025 crashes that were fatal (106 of 35,504)

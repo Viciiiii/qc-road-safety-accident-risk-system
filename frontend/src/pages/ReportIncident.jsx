@@ -6,15 +6,16 @@ import { useIncidents } from "../incidents/IncidentsContext";
 import { useRiskAreas } from "../api/useRiskAreas";
 import { useFormOptions } from "../api/useFormOptions";
 import { apiPost, API_BASE } from "../api/client";
-import { modelMetrics, FATAL_BASE_RATE } from "../data/modelResults";
+import { finalPriorityMetrics, FINAL_HIGH_SHARE } from "../data/modelResults";
 
-// Held-out precision on High priority (backend/models/priority_metadata.yaml). Shown as a
-// caution whenever a model flags High, so the number isn't taken at face value.
+// Precision on High priority for 2025 corridor crashes (backend/models/priority_metadata.yaml ->
+// final_priority_2025_corridors). Shown whenever a model says High, so it isn't taken as certain.
 const MODELS = [
-  { key: "random_forest", name: "Random Forest", precision: modelMetrics.randomForest.highPrecision },
-  { key: "svm", name: "SVM", precision: modelMetrics.svm.highPrecision },
-  { key: "naive_bayes", name: "Naive Bayes", precision: modelMetrics.naiveBayes.highPrecision },
+  { key: "random_forest", name: "Random Forest", precision: finalPriorityMetrics.randomForest.highPrecision },
+  { key: "svm", name: "SVM", precision: finalPriorityMetrics.svm.highPrecision },
+  { key: "naive_bayes", name: "Naive Bayes", precision: finalPriorityMetrics.naiveBayes.highPrecision },
 ];
+const IMPACT_WORD = { High: "fatal", Medium: "injury", Low: "damage only" };
 
 // Current local time in the format a datetime-local input expects (YYYY-MM-DDTHH:mm).
 function nowForInput() {
@@ -28,8 +29,15 @@ function Results({ result }) {
   const labels = MODELS.map((m) => result.predictions[m.key].label);
   const allAgree = new Set(labels).size === 1;
 
+  const lik = result.likelihood;
   return (
     <>
+      <div className="text-[12px] bg-surface rounded-lg px-2.5 py-2 mb-2 leading-relaxed">
+        <b className="text-ink">{result.corridor}</b>: crash likelihood <b className="text-ink">{lik.level}</b>
+        {lik.monitored
+          ? ` (#${lik.rank} of ${lik.corridors} corridors by number of crashes, ${lik.crashes.toLocaleString()} in the last 12 months)`
+          : " (not one of the monitored corridors)"}
+      </div>
       {MODELS.map((m, i) => {
         const p = result.predictions[m.key];
         return (
@@ -37,23 +45,18 @@ function Results({ result }) {
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="text-xs font-semibold w-[88px] flex-none">{m.name}</span>
               <Badge level={p.label} />
-              <span className="text-xs text-muted">
-                {p.high_cutoff != null
-                  ? `Flags High at ${p.high_cutoff}% or more`
-                  : m.key === "svm"
-                    ? "No probability score (linear SVM)"
-                    : "Likelihood score, no %"}
-              </span>
+              <span className="text-xs text-muted">Impact: {IMPACT_WORD[p.impact]} predicted</span>
             </div>
             {p.probabilities && (
               <div className="text-[11px] text-muted mt-1 ml-[98px]">
-                High {p.probabilities.High}% · Medium {p.probabilities.Medium}% · Low {p.probabilities.Low}%
+                Fatal {p.probabilities.High}% · Injury {p.probabilities.Medium}% · Damage {p.probabilities.Low}%
+                {p.high_cutoff != null && ` · predicts fatal from ${p.high_cutoff}%`}
               </div>
             )}
             {p.label === "High" && (
               <div className="text-[11px] text-muted mt-1 ml-[98px]">
-                ⚠ When {m.name} flags High, the crash turned out fatal ~{m.precision}% of the time on the 2025 test
-                data (chance: {FATAL_BASE_RATE}%). Treat it as "check this first", not a certainty.
+                ⚠ When {m.name} said High on 2025 corridor crashes, the real priority was High ~{m.precision}% of the
+                time (chance: {FINAL_HIGH_SHARE}%). Treat it as "check this first", not a certainty.
               </div>
             )}
           </div>
@@ -69,11 +72,11 @@ function Results({ result }) {
         toward retraining and toward {result.corridor}'s priority ranking.
         <br />
         <br />
-        Each model flags High once its High score passes a cutoff chosen during training, so a High score well
-        under 50% can still mean High. Location counts: besides time, day/night, collision type, accident factor
-        and vehicles, the models use <b className="text-ink">{result.corridor}</b>'s crash history from 2022–2023
-        {result.street_history ? ` (${result.street_history.crashes.toLocaleString()} crashes)` : ""}, so the same
-        crash can score differently on another road.
+        <b className="text-ink">Priority = likelihood × impact.</b> Each model estimates the impact (fatal, injury or
+        damage only) from the time, day/night, collision type, accident factor, vehicles and{" "}
+        <b className="text-ink">{result.corridor}</b>'s crash history; the corridor's crash likelihood then sets the
+        priority. Injury is High on a Most likely corridor, Medium on a Likely one, Low on an Unlikely one; damage
+        only is Medium on a Most likely corridor, otherwise Low. Any fatal crash is High.
         {result.adjustments.length > 0 && (
           <>
             <br />
@@ -146,9 +149,11 @@ export default function ReportIncident() {
         collisionType: selectedCollision,
         accidentFactor: selectedFactor,
         vehicles,
-        priority: res.predictions.random_forest.label, // Random Forest is the logged estimate
-        svmPriority: res.predictions.svm.label,         // all three are kept so each can be checked
-        nbPriority: res.predictions.naive_bayes.label,  // against the confirmed outcome later
+        // Each model's estimated impact; the server adds the corridor's likelihood and saves the priorities.
+        rfImpact: res.predictions.random_forest.impact,  // Random Forest's is the "Estimated Priority"
+        svmImpact: res.predictions.svm.impact,           // all three are kept so each can be checked
+        nbImpact: res.predictions.naive_bayes.impact,    // against the confirmed outcome later
+        rfFatalScore: res.predictions.random_forest.probabilities.High / 100,
       });
       setResult({ ...res, corridor: selectedCorridor });
       setDatetime("");

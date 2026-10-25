@@ -38,7 +38,8 @@ The backend keeps business logic in a few focused modules; the routers only vali
 | `auth.py` | Password hashing (bcrypt), sessions, the failed-sign-in lockout, and the `current_user` / `require_admin` checks |
 | `database.py` | PostgreSQL connection and one database session per request |
 | `models.py` / `schemas.py` | Table definitions, and the shapes of API requests and responses |
-| `ranking.py` | The 12-month severity ranking, the trend arrows, and how confirmed incidents add to both |
+| `ranking.py` | The 12-month severity ranking, the trend arrows, each corridor's crash likelihood, and how confirmed incidents add to them |
+| `priority.py` | An incident's priority: the likelihood × impact matrix, with any fatal crash High |
 | `ml/features.py` | The 85 model inputs (incl. street history) and the High rule, shared by training and the live API so both build identical inputs |
 | `ml/predictor.py` | Loads the three models, their High cutoffs and the street history, turns a report into three estimates |
 | `routers/` | `auth`, `users`, `risk_areas`, `predict`, `incidents`: one file per group of endpoints |
@@ -51,7 +52,7 @@ The backend keeps business logic in a few focused modules; the routers only vali
 | `build_corridor_monthly.py` | Turns new MMDA files into monthly crash counts per corridor (`03_corridor_monthly.sql`) |
 | `build_form_options.py` | Builds the Report Incident dropdown values from the data |
 | `create_admin.py` | Creates or resets an admin account from the command line |
-| `db/01`–`05_*.sql` | Create the tables, seed the 29 corridors, load monthly counts, add model estimates, add sign-in |
+| `db/01`–`06_*.sql` | Create the tables, seed the 29 corridors, load monthly counts, add model estimates, add sign-in, add the likelihood × impact priority |
 | `models/` | The three `.pkl` models, `priority_model_config.json` (inputs, cutoffs), `priority_street_history.json`, metadata |
 
 **Frontend (`frontend/src`)**
@@ -60,8 +61,8 @@ The backend keeps business logic in a few focused modules; the routers only vali
 | --- | --- |
 | Dashboard | Priority counts, top 5 corridors, corridors rising faster than the city |
 | Risk Areas / Map | All 29 corridors with score, trend and priority; the same on a map |
-| Report Incident | The crash form; shows all three models' estimates and saves the incident |
-| Records | Logged incidents; admins confirm outcomes and export for retraining |
+| Report Incident | The crash form; shows each model's estimated impact, the corridor's likelihood and the resulting priority, and saves the incident |
+| Records | Logged incidents; admins confirm outcomes and export for retraining; sort most urgent first |
 | Analytics | Test-set results, before/after model update, live estimate-vs-outcome counts, feature importance |
 | Accounts (admin) / Settings | Staff accounts and temporary passwords; theme, language, change password |
 | `auth/`, `incidents/` | Shared state: who is signed in, the list of incidents |
@@ -71,7 +72,7 @@ The backend keeps business logic in a few focused modules; the routers only vali
 
 ![Data model: 5 PostgreSQL tables](images/data-model.png)
 
-Five tables hold everything: accounts and their sessions on the left, logged incidents in the middle, and the 29 corridors with their 1,392 monthly crash counts (2022–2025) on the right. Each incident stores all three models' estimates next to the outcome an admin confirms, which is what Records and Analytics compare.
+Five tables hold everything: accounts and their sessions on the left, logged incidents in the middle, and the 29 corridors with their 1,392 monthly crash counts (2022–2025) on the right. Each incident stores all three models' estimated impact and resulting priority, the corridor's likelihood when it was logged and Random Forest's chance of a fatal crash (db/06), next to the outcome an admin confirms; the API derives the real priority from that outcome, which is what Records and Analytics compare.
 
 ## Incident lifecycle
 
@@ -80,6 +81,8 @@ Five tables hold everything: accounts and their sessions on the left, logged inc
 Only confirmed outcomes ever reach the ranking or the training data, so the models never learn from their own guesses. An incident moves through three statuses: Pending review, Confirmed, Included in training; an exported incident can no longer be changed.
 
 ## Corridor ranking and trend logic
+
+An incident's priority is likelihood × impact (`backend/app/priority.py`): the corridor's crash likelihood (its rank by number of crashes in the 12-month window: top 10 Most likely, next 10 Likely, rest Unlikely) combined with the crash's impact (fatal, injury, damage only) in a 3 × 3 matrix, and any fatal crash is High. When a crash is reported the impact is the models' estimate; once confirmed, the real outcome. On 2025 corridor crashes, Random Forest's priority matched the real priority with 71.9% precision on High and 87.4% accuracy.
 
 Corridor priority is a transparent rule, not a model: in a 2025 backtest the 12-month severity ranking (82.2% accuracy, 91.7% precision on High) beat Random Forest, SVM and Naive Bayes at road-level forecasting. The logic lives in `backend/app/ranking.py` and runs on every request, so it always reflects the latest confirmed incidents.
 
@@ -136,9 +139,9 @@ The API exposes 15 REST endpoints under `/api`, all JSON; only sign-in works wit
 | `PATCH /api/users/{id}` | Admin | Disables or enables an account (disabling ends its sessions) |
 | `GET /api/risk-areas` | Signed in | The ranking: score, priority, trend and confirmed incidents for all 29 corridors |
 | `GET /api/form-options` | Signed in | Dropdown values for the Report Incident form |
-| `POST /api/predict-incident` | Signed in | Three models' estimates (High / Medium / Low) for a described crash |
+| `POST /api/predict-incident` | Signed in | Three models' estimated impact for a described crash, the corridor's likelihood, and each model's resulting priority |
 | `GET /api/incidents` | Signed in | All logged incidents, newest first |
-| `POST /api/incidents` | Signed in | Logs an incident with the three estimates, credited to the signed-in account |
+| `POST /api/incidents` | Signed in | Logs an incident with the three estimated impacts; the server adds the corridor's likelihood and saves each priority, credited to the signed-in account |
 | `POST /api/incidents/{id}/confirm` | Admin | Records the real outcome (Fatal / Non Fatal Injury / Damage to Property) |
 | `POST /api/incidents/export` | Admin | Returns confirmed incidents for the CSV and marks them Included in training |
 
@@ -170,7 +173,7 @@ The prototype runs on one computer as three processes: PostgreSQL, the API on po
 | `COOKIE_SECURE` | `backend/.env` | `false` | `true` when served over HTTPS |
 | `VITE_API_URL` | `frontend/.env.local` | port 8000 on the page's host name | Where the frontend finds the API |
 
-Setup order: create the database and run `db/01`–`05`, install the Python requirements, create the first admin with `create_admin.py`, start the API, then `npm install` and `npm run dev`. Data refresh and retraining are manual, offline steps (see the [machine learning pipeline](#machine-learning-pipeline)).
+Setup order: create the database and run `db/01`–`06`, install the Python requirements, create the first admin with `create_admin.py`, start the API, then `npm install` and `npm run dev`. Data refresh and retraining are manual, offline steps (see the [machine learning pipeline](#machine-learning-pipeline)).
 
 ## Testing
 
@@ -178,8 +181,8 @@ Three automated suites verify the system end to end; all pass on a fresh copy of
 
 | Suite | Command | Size | What it verifies |
 | --- | --- | --- | --- |
-| Backend | `pytest -s` | 7 tests, 119 checks | Scores and trend arrows recounted independently with SQL; incident flow; sign-in, sessions, roles, lockout; each model's cutoff and the corridor input; optionally, that the models reproduce the published 2025 results and that the API matches the training pipeline on 351 crashes |
-| Frontend end to end | `npm run test:e2e` | 9 tests | Real pages against the real API: ranking, trends, log → confirm → ranking → export, estimate-vs-outcome counts, error states |
+| Backend | `pytest -s` | 10 tests, 143 checks | Scores and trend arrows recounted independently with SQL; incident flow; sign-in, sessions, roles, lockout; each model's cutoff and the corridor input; likelihood levels, the priority matrix and its fatal rule; optionally, that the models reproduce the published 2025 results (impact and priority) and that the API matches the training pipeline on 351 crashes |
+| Frontend end to end | `npm run test:e2e` | 10 tests | Real pages against the real API: ranking, trends, log → confirm → ranking → export, likelihood × impact priority and most-urgent sorting, estimate-vs-outcome counts, error states |
 | Browser | `npm run test:browser` | 25 steps | Sign-in and account management clicked through in Chromium, with screenshots |
 
 Setup and run instructions: [`backend/tests/README.md`](../backend/tests/README.md) and [`frontend/tests/README.md`](../frontend/tests/README.md).
@@ -190,6 +193,7 @@ The design targets a single-site prototype, not live deployment:
 
 - **Manual data refresh.** New MMDA files and retraining are run by hand; there is no live link to MMARAS or police records.
 - **No coordinates.** Corridors are matched by street name and placed on the map by hand; crashes on unlisted streets are left out (the 29 corridors cover about 74% of crashes).
+- **The priority matrix is a team choice.** The likelihood × impact cells and the 10 / 10 / 9 split are not taken from a standard (the HSM leaves cutoffs to the agency); other reasonable splits give nearly the same results.
 - **Location enters only as street history.** The models know how often crashes on a street were fatal in 2022–2023, not its design, speed limit or traffic; the history updates only when the models are retrained.
 - **Prototype-grade sign-in.** No email password reset or two-factor sign-in; the lockout counter is in memory and resets when the API restarts.
 - **One server.** No load balancing or replicas; fine for one LGU office, not for public traffic.

@@ -98,6 +98,12 @@ describe("Report -> confirm -> ranking -> export", () => {
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({ corridor, status: "Pending review", logged_by_name: adminName });
     for (const k of ["priority", "svm_priority", "nb_priority"]) expect(["High", "Medium", "Low"]).toContain(saved[0][k]);
+    // priority = the corridor's likelihood x the estimated impact (Gen. Luis St. has the fewest crashes: Unlikely)
+    const MATRIX = { Unlikely: { High: "High", Medium: "Low", Low: "Low" } };
+    expect(saved[0]).toMatchObject({ priority_definition: "matrix", likelihood: "Unlikely" });
+    expect(saved[0].priority).toBe(MATRIX.Unlikely[saved[0].rf_impact]);
+    expect(saved[0].rf_fatal_score).toBeGreaterThanOrEqual(0);
+    expect(screen.getAllByText(/crash likelihood/)[0].textContent).toMatch(/Gen\. Luis St\.: crash likelihood Unlikely \(#29 of 29 corridors/);
     expect((await scoreOf(corridor)).severity_score).toBe(before); // unconfirmed: no effect yet
     cleanup();
 
@@ -107,6 +113,8 @@ describe("Report -> confirm -> ranking -> export", () => {
     fireEvent.change(screen.getAllByDisplayValue("Fatal")[0], { target: { value: "Fatal" } });
     fireEvent.click(screen.getAllByText("Confirm")[0]);
     await waitFor(() => expect(screen.getAllByText("Confirmed").length).toBeGreaterThan(0));
+    // a confirmed fatal crash is High under the matrix's fatal rule, even on an Unlikely corridor
+    await waitFor(async () => expect((await (await fetch(`${API}/api/incidents`)).json())[0].actual_priority).toBe("High"), { timeout: 10000 });
     const expected = { High: "Correct", Medium: "Underestimated", Low: "Underestimated" }[saved[0].priority];
     await waitFor(() => expect(document.querySelector("table").textContent).toContain(expected));
     expect(screen.getByText(/the estimate matched/).textContent).toMatch(/matched (0|1) of 1 confirmed/);
@@ -199,13 +207,25 @@ describe("Estimate pills use the SVG icons", () => {
 describe("Model update", () => {
   it("Analytics shows before vs after and the chance baseline; Report Incident shows each cutoff", async () => {
     wrap(<Analytics />);
-    await screen.findByText("Model update: before vs after");
-    const rowOf = (name) => [...document.querySelectorAll("tr")].find((tr) => tr.firstChild?.textContent === name).textContent;
+    const card = (await screen.findByText("Model update: before vs after (per-crash impact)")).parentElement;
+    const rowOf = (name, root = card) => [...root.querySelectorAll("tr")].find((tr) => tr.firstChild?.textContent === name).textContent;
     expect(rowOf("Random Forest")).toContain("12.4% → 26.5%");
     expect(rowOf("Naive Bayes")).toContain("8,805 → 310");
     expect(rowOf("Random Forest")).toContain("0.221 → 0.283");
     expect(screen.getByText(/about 88× better than chance/)).toBeTruthy();
-    expect(screen.getByText(/without it,\s+Random Forest's precision drops from 26.5% to\s+17.0%/)).toBeTruthy();
+    // Priority = likelihood x impact: the matrix card
+    const fp = screen.getByText("Priority = likelihood × impact").parentElement;
+    expect(rowOf("Unlikely", fp)).toBe("UnlikelyLowLowHigh*");
+    expect(rowOf("Most likely", fp)).toBe("Most likelyMediumHighHigh");
+    // The charts show the priority the app uses (likelihood x impact) on 2025 corridor crashes
+    const bars = (title) => screen.getByText(title).parentElement.textContent;
+    expect(bars("Overall accuracy")).toMatch(/Random Forest87\.4%SVM83\.8%Naive Bayes83\.2%/);
+    expect(bars("Precision on High priority")).toMatch(/Random Forest71\.9%SVM56\.1%Naive Bayes67\.7%/);
+    expect(bars("Recall on High priority")).toMatch(/Random Forest61\.9%SVM86\.4%Naive Bayes33\.7%/);
+    // The per-crash (fatal) results stay, in their own table
+    const pc = screen.getByText("Per-crash impact: predicting fatal crashes").parentElement;
+    expect(rowOf("Random Forest", pc)).toBe("Random Forest85.5%26.5%46.2%0.28328 of 106");
+    expect(screen.getByText(/without it,\s+Random Forest's precision on fatal crashes drops from 26.5% to\s+17.0%/)).toBeTruthy();
     cleanup();
 
     const r = await fetch(`${API}/api/predict-incident`, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -215,5 +235,40 @@ describe("Model update", () => {
     expect(r.predictions.svm.high_cutoff).toBeNull();
     expect(r.predictions.naive_bayes.high_cutoff).toBeNull();
     expect(r.street_history.crashes).toBeGreaterThan(1000);
+  });
+});
+
+describe("Priority = likelihood x impact", () => {
+  beforeAll(resetIncidents);
+  it("Records checks matrix estimates against the real priority and sorts the most urgent first", async () => {
+    const post = (path, body) => fetch(`${API}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+    const base = { weather: "Fair (Night)", collision_type: "Hit Pedestrian", accident_factor: "Human Error", vehicles: { Motorcycle: 1 } };
+    // [corridor, RF impact, RF fatal score, confirmed outcome] -> expected [priority, actual priority]
+    const cases = [
+      ["EDSA", "Medium", 0.3, "Damage to Property"],      // Most likely: injury -> High; real: damage -> Medium (over)
+      ["EDSA", "Low", 0.05, "Non Fatal Injury"],          // Most likely: damage -> Medium; real: injury -> High (under)
+      ["EDSA", "High", 0.8, null],                        // fatal -> High; still pending
+      ["Gen. Luis St.", "Medium", 0.1, "Fatal"],          // Unlikely: injury -> Low; real: fatal -> High (under)
+    ];
+    let day = 1;
+    const saved = [];
+    for (const [corridor, rf, score, outcome] of cases) {
+      const inc = await post("/api/incidents", { ...base, corridor, incident_datetime: `2025-12-${String(day++).padStart(2, "0")}T21:00`, rf_impact: rf, svm_impact: rf, nb_impact: rf, rf_fatal_score: score });
+      saved.push(outcome ? await post(`/api/incidents/${inc.id}/confirm`, { outcome }) : inc);
+    }
+    expect(saved.map((i) => [i.priority, i.actual_priority])).toEqual([["High", "Medium"], ["Medium", "High"], ["High", null], ["Low", "High"]]);
+
+    wrap(<Records />);
+    await screen.findByText(/the estimate matched/);
+    expect(screen.getByText(/the estimate matched/).textContent).toMatch(/matched 0 of 3 confirmed incidents \(0%\) · Underestimated 2 · Overestimated 1/);
+    const table = document.querySelector("table");
+    expect(within(table).getAllByText("Injury · Most likely")).toHaveLength(1);
+    expect(within(table).getByText("Injury · Unlikely")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Sort"), { target: { value: "Most urgent first" } });
+    const order = () => [...table.querySelectorAll("tbody tr")].map((tr) => tr.children[3].textContent);
+    // High first (fatal score 0.8 before 0.3), then Medium, then Low
+    await waitFor(() => expect(order()).toEqual(["HighFatal · Most likely", "HighInjury · Most likely", "MediumDamage only · Most likely", "LowInjury · Unlikely"]
+      .map((t) => t.replace(/^(High|Medium|Low)/, "$1 Priority"))));
   });
 });

@@ -1,4 +1,4 @@
-trained_on: QC road crash data 2022-2025 (trained 2026-10-17)
+trained_on: QC road crash data 2022-2025 (trained 2026-10-25)
 priority_mapping_source: 'Derived from Classification: Fatal=High, Non Fatal Injury=Medium, Damage to Property=Low'
 split: train 2022-2023 (58445 crashes, 230 fatal); settings and cutoffs chosen on 2024 (34665 crashes, 125 fatal); test 2025 (35504 crashes, 106 fatal; 25960 on the 29 corridors, 71 fatal)
 decision_rule: High if the model's High score >= high_cutoff, otherwise the larger of Medium/Low
@@ -69,6 +69,43 @@ models:
     low_recall: 0.954999
     macro_f1: 0.475902
     confusion_matrix: [[18, 61, 27], [152, 2831, 5460], [140, 1073, 25742]]
+final_priority_2025_corridors:  # likelihood (2024 crash counts) x impact, fatal always High
+  random_forest:
+    high_precision: 0.719157
+    high_recall: 0.619368
+    accuracy: 0.87369
+    high_flagged: 3842
+    high_caught: 2763
+    high_total: 4461
+    high_share: 0.171841
+    flagged_high_per_month: 320.166667
+    actual_high_per_month: 371.75
+    fatal_kept_high: 71
+    fatal_total: 71
+  svm:
+    high_precision: 0.560926
+    high_recall: 0.863708
+    accuracy: 0.838174
+    high_flagged: 6869
+    high_caught: 3853
+    high_total: 4461
+    high_share: 0.171841
+    flagged_high_per_month: 572.416667
+    actual_high_per_month: 371.75
+    fatal_kept_high: 71
+    fatal_total: 71
+  naive_bayes:
+    high_precision: 0.677332
+    high_recall: 0.33692
+    accuracy: 0.831934
+    high_flagged: 2219
+    high_caught: 1503
+    high_total: 4461
+    high_share: 0.171841
+    flagged_high_per_month: 184.916667
+    actual_high_per_month: 371.75
+    fatal_kept_high: 71
+    fatal_total: 71
 test_on_corridors_only:
   random_forest:
     accuracy: 0.859784
