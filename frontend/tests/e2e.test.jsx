@@ -44,8 +44,8 @@ describe("Dashboard", () => {
     expect(screen.getByText(/based on Jan 2025 – Dec 2025/)).toBeTruthy();
     const table = document.querySelector("table");
     expect(within(table).getByText("Commonwealth Ave.")).toBeTruthy();
-    expect(within(table).getByText("7,654")).toBeTruthy();
-    expect(screen.getAllByText(/1 point for damage only, 3 for an injury, 10 for a death/).length).toBeGreaterThan(0);
+    expect(within(table).getByText("11,366")).toBeTruthy();
+    expect(screen.getAllByText(/1 point for damage only, 5 for an injury, 81 for a death/).length).toBeGreaterThan(0);
   });
 });
 
@@ -62,21 +62,21 @@ describe("Risk Areas", () => {
 
 describe("Trend arrows", () => {
   beforeAll(resetIncidents);
-  it("Risk Areas shows a trend for every corridor and filters to the 4 rising ones", async () => {
+  it("Risk Areas shows a trend for every corridor and filters to the 9 rising ones", async () => {
     wrap(<RiskAreas />);
     await screen.findByText(/Showing 29 of 29 monitored corridors/);
     const table = document.querySelector("table");
     expect(within(table).getAllByText(/^(Rising|Steady|Falling)$/)).toHaveLength(29);
     fireEvent.change(screen.getByDisplayValue("All trends"), { target: { value: "rising" } });
-    await screen.findByText(/Showing 4 of 29/);
-    for (const road of ["IBP Road", "Payatas Road", "Timog Ave.", "Visayas Ave."]) expect(within(table).getByText(road)).toBeTruthy();
+    await screen.findByText(/Showing 9 of 29/);
+    for (const road of ["A. Bonifacio Ave.", "Gen. Luis St.", "IBP Road", "Mindanao Ave.", "P. Tuazon Blvd.", "Payatas Road", "Tandang Sora Ave.", "Timog Ave.", "Zabarte Road"]) expect(within(table).getByText(road)).toBeTruthy();
     expect(screen.getAllByText(/at least 15 points faster than the whole city/).length).toBeGreaterThan(0);
   });
   it("Dashboard lists the corridors rising faster than the city", async () => {
     wrap(<Dashboard />);
     await screen.findByText("Rising faster than the city");
     expect(screen.getByText("IBP Road")).toBeTruthy();
-    expect(screen.getByText(/\+55\.6% \(207 → 322\)/)).toBeTruthy();
+    expect(screen.getByText(/\+80\.3% \(279 → 503\)/)).toBeTruthy();
   });
 });
 
@@ -119,7 +119,7 @@ describe("Report -> confirm -> ranking -> export", () => {
     await waitFor(() => expect(document.querySelector("table").textContent).toContain(expected));
     expect(screen.getByText(/the estimate matched/).textContent).toMatch(/matched (0|1) of 1 confirmed/);
     const after = await scoreOf(corridor);
-    expect(after.severity_score).toBe(before + 10);       // 3. ranking moved
+    expect(after.severity_score).toBe(before + 81);       // 3. ranking moved
     expect(after.confirmed_incidents).toBe(1);
 
     // 4. Export: CSV built from the server's list, statuses flip to Included in training

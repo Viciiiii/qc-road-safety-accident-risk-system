@@ -1,0 +1,5 @@
+# Windows batch files need CRLF line endings, or cmd can misread labels and goto.
+*.bat text eol=crlf
+# The Linux scripts need LF.
+*.sh text eol=lf
+*.service text eol=lf

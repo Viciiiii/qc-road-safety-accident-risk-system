@@ -1,8 +1,13 @@
 """
 Corridor priority ranking for LGU resource allocation.
 
-Each corridor gets a severity score:
-    score = 1 x damage-only crashes + 3 x injury crashes + 10 x fatal crashes
+Each corridor gets a severity score in EPDO points (equivalent property-damage-only crashes):
+    score = 1 x damage-only crashes + 5 x injury crashes + 81 x fatal crashes
+The fatal weight is the Metro Manila crash-cost ratio: a fatal crash (PHP 3,472,008) costs about
+81 times a property-damage-only crash (PHP 42,671) (De Leon, Cal & Sigua 2005, Table 12), the
+EPDO method of the Highway Safety Manual (2010, p. 4-11). The MMDA data does not separate serious
+(17.2) from minor (1.7) injuries, so injury crashes get an assumed 5 (about 1 in 5 serious); injury
+weights from 3 to 17.2 give the same top 10 corridors.
 counting the 12 most recent months of MMDA data (corridor_monthly), plus every incident
 that staff logged and an admin confirmed from the start of that window up to today -
 including ones newer than the MMDA data, which are the most recent information there is.
@@ -23,10 +28,11 @@ points above the city's change, Falling = at least 15 points below, otherwise St
 (Comparing with the city removes the season effect: November-December are busy
 everywhere.) Confirmed incidents add their points to the period they fall in -
 anything newer than the MMDA data counts as recent - so a log can push a road
-toward Rising, never fake a Falling. In a backtest on 2022-2025 the arrow's direction
-still held over the following 3 months 77% of the time (72% in 2025). In a backtest (train 2022-2024, test every month of 2025), this ranking
-picked next month's top-10 corridors with ~92% precision, and RF/SVM/Naive Bayes
-models did not beat it - see the README.
+toward Rising, never fake a Falling. Because a death weighs 81, a single confirmed fatal
+crash can tip a small corridor to Rising. In a backtest on 2022-2025 the arrow's direction
+still held over the following 3 months 72% of the time (70% in 2025). In a backtest
+(train 2022-2024, test every month of 2025), this ranking picked next month's top-10
+corridors with ~87% precision, and RF/SVM/Naive Bayes models did not beat it - see the README.
 """
 from datetime import date, datetime
 
@@ -36,7 +42,7 @@ from sqlalchemy.orm import Session
 from . import models
 from .priority import OUTSIDE_CORRIDORS, level_for_rank
 
-WEIGHTS = {"damage": 1, "injury": 3, "fatal": 10}
+WEIGHTS = {"damage": 1, "injury": 5, "fatal": 81}   # EPDO weights, see above
 OUTCOME_KEY = {"Damage to Property": "damage", "Non Fatal Injury": "injury", "Fatal": "fatal"}
 WINDOW_MONTHS = 12
 TREND_MONTHS = 6          # last 6 months vs the 6 before

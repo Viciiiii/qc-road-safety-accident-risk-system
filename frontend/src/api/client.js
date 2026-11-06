@@ -1,11 +1,16 @@
 // Where the FastAPI backend lives. Set VITE_API_URL to point somewhere else
-// (see frontend/.env.example). Otherwise it's port 8000 on the same host name the
-// page was opened with - so localhost pairs with localhost and 127.0.0.1 with
-// 127.0.0.1, which the sign-in cookie needs (browsers treat those as different sites).
-const defaultBase =
+// (see frontend/.env.example). Otherwise:
+//  - development (npm run dev): port 8000 on the same host name the page was opened with, so
+//    localhost pairs with localhost and 127.0.0.1 with 127.0.0.1, which the sign-in cookie needs
+//    (browsers treat those as different sites).
+//  - production build (npm run build): the same address the page came from, because the API
+//    serves the built pages itself (backend/app/frontend.py).
+const devBase =
   typeof window !== "undefined" && window.location?.hostname
     ? `${window.location.protocol === "https:" ? "https:" : "http:"}//${window.location.hostname}:8000`
     : "http://localhost:8000";
+const sameAddress = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "";
+const defaultBase = import.meta.env.PROD ? sameAddress : devBase;
 export const API_BASE = (import.meta.env.VITE_API_URL || defaultBase).replace(/\/+$/, "");
 
 // Fired when the server says the session is gone (expired, signed out elsewhere,

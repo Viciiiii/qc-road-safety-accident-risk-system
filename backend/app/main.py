@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .auth import current_user
+from .frontend import frontend_dist, frontend_router
 from .ml.predictor import get_predictor
 from .routers import auth, incidents, predict, risk_areas, users
 
@@ -36,7 +37,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="QC Road Safety API", lifespan=lifespan)
 
-# Lets the frontend (by default the Vite dev server) call this API from the browser.
+# Lets the frontend call this API from another address: in development, the Vite dev server.
+# Not needed when the API serves the built frontend itself (production, see below).
 # To serve the frontend from somewhere else, add its address to CORS_ORIGINS in .env.
 app.add_middleware(
     CORSMiddleware,
@@ -55,6 +57,19 @@ app.include_router(predict.router, dependencies=signed_in)
 app.include_router(incidents.router)
 
 
-@app.get("/")
-def root():
+@app.get("/api/health")
+def health():
+    """For monitoring: answers without signing in."""
     return {"status": "ok", "service": "QC Road Safety API"}
+
+
+# Production: when the frontend has been built (npm run build), serve it from here too, so the
+# whole app runs on one address (see app/frontend.py). Registered last, so API routes come first.
+DIST = frontend_dist()
+if DIST:
+    app.include_router(frontend_router(DIST))
+    logger.info("Serving the built frontend from %s", DIST)
+else:
+    @app.get("/")
+    def root():
+        return {"status": "ok", "service": "QC Road Safety API"}

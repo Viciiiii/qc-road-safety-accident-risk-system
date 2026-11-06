@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { apiGet } from "./client";
 
 // The corridor ranking from GET /api/risk-areas: corridors ranked by their 12-month
-// severity score (1 x damage-only + 3 x injury + 10 x fatal crashes). Top 10 are
+// severity score in EPDO points (1 x damage-only + 5 x injury + 81 x fatal crashes). Top 10 are
 // High priority, the next 10 Medium, the rest Low. See backend/app/ranking.py.
 function mapCorridor(row) {
   return {

@@ -6,6 +6,7 @@
 | `test_auth.py` | Sign-in and sessions: wrong/unknown email look the same, email any case and password exact, httpOnly cookie, 8-hour and 30-day sessions, hashed tokens and passwords, staff vs admin permissions, temporary passwords, change/reset password, disabling, expiry, the 5-attempt lockout, sign out |
 | `test_predict.py` | The prediction endpoint: three models, each applying its own High cutoff; the corridor changes the estimate; each model's priority = likelihood × impact; bad input rejected |
 | `test_priority.py` | Likelihood levels (10 / 10 / 9, recounted with SQL), the 9 cells of the matrix and the fatal rule, and how logged incidents save their priority and check it once confirmed (older-style incidents keep fatal = High) |
+| `test_frontend_serving.py` | Production mode: the API serves the built frontend (pages, refresh on any page address, cached assets), unknown `/api` addresses stay JSON 404s, nothing outside the build can be reached |
 | `test_model_parity.py` | *(optional)* The deployed models score exactly what `priority_metadata.yaml` reports on the 2025 test year (35,504 crashes), including the likelihood × impact priority on corridor crashes, and the API gives the same answer as the training pipeline |
 
 ## One-time setup: a separate test database

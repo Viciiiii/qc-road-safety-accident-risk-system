@@ -15,7 +15,7 @@ class CorridorRankOut(BaseModel):
     corridor: str
     rank: int
     risk_level: Priority
-    severity_score: int          # last 12 months: 1 x damage + 3 x injury + 10 x fatal
+    severity_score: int          # last 12 months, EPDO: 1 x damage + 5 x injury + 81 x fatal
     crashes: int                 # last 12 months
     damage: int
     injury: int

@@ -77,5 +77,5 @@ def test_incidents_store_and_check_priority(admin_client, check):
     bad = c.post("/api/incidents", json={**BASE, "corridor": most, "incident_datetime": "2026-09-04T10:00",
                                          "rf_impact": "Medium", "rf_fatal_score": 1.5})
     check(bad.status_code == 422, "fatal score outside 0-1 -> 422")
-    check(ranking(c)[most]["severity_score"] == r[most]["severity_score"] + 1 + 3,
-          "confirmed logs still count in the ranking as before (+1 damage, +3 injury)")
+    check(ranking(c)[most]["severity_score"] == r[most]["severity_score"] + 1 + 5,
+          "confirmed logs still count in the ranking as before (+1 damage, +5 injury)")

@@ -20,12 +20,12 @@ def test_ranking(admin_client, db, check):
     tiers = Counter(x["risk_level"] for x in cs)
     check(len(cs) == 29 and tiers == {"High": 10, "Medium": 10, "Low": 9}, f"29 corridors, tiers {dict(tiers)}")
     check([x["rank"] for x in cs] == list(range(1, 30)), "ranks are 1..29 in order")
-    check(all(x["severity_score"] == x["damage"] + 3 * x["injury"] + 10 * x["fatal"] for x in cs),
-          "score = 1*damage + 3*injury + 10*fatal for every corridor")
+    check(all(x["severity_score"] == x["damage"] + 5 * x["injury"] + 81 * x["fatal"] for x in cs),
+          "score = 1*damage + 5*injury + 81*fatal (EPDO) for every corridor")
 
     # Recount straight from corridor_monthly with SQL, independently of ranking.py
     rows = db.execute(text("""
-        SELECT corridor, SUM(damage + 3 * injury + 10 * fatal) AS score
+        SELECT corridor, SUM(damage + 5 * injury + 81 * fatal) AS score
         FROM corridor_monthly WHERE month BETWEEN :a AND :b GROUP BY corridor"""),
         {"a": d["window_start"], "b": d["data_through"]}).all()
     expected = {c: int(s) for c, s in rows}
@@ -67,18 +67,18 @@ def test_incident_lifecycle(admin_client, check):
     check(c.post(f"/api/incidents/{a['id']}/confirm", json={"outcome": "Fatal"}).json()["status"] == "Confirmed",
           "confirm -> Confirmed")
     s1 = scores(c)[low["corridor"]]
-    check(s1["severity_score"] == before + 10 and s1["confirmed_incidents"] == 1, f"confirmed Fatal adds 10 ({before} -> {s1['severity_score']})")
+    check(s1["severity_score"] == before + 81 and s1["confirmed_incidents"] == 1, f"confirmed Fatal adds 81 ({before} -> {s1['severity_score']})")
     c.post(f"/api/incidents/{a['id']}/confirm", json={"outcome": "Non Fatal Injury"})
-    check(scores(c)[low["corridor"]]["severity_score"] == before + 3, "re-confirming as Injury corrects it to +3")
+    check(scores(c)[low["corridor"]]["severity_score"] == before + 5, "re-confirming as Injury corrects it to +5")
 
     c.post(f"/api/incidents/{b['id']}/confirm", json={"outcome": "Fatal"})
     rk = c.get("/api/risk-areas").json()
     s3 = {x["corridor"]: x for x in rk["corridors"]}[low["corridor"]]
-    check(rk["confirmed_since_data"] == 1 and s3["severity_score"] == before + 13 and s3["confirmed_incidents"] == 2,
+    check(rk["confirmed_since_data"] == 1 and s3["severity_score"] == before + 86 and s3["confirmed_incidents"] == 2,
           "a confirmed incident newer than the MMDA data counts right away")
     old = c.post("/api/incidents", json={**base, "incident_datetime": "2024-06-01T10:00"}).json()
     c.post(f"/api/incidents/{old['id']}/confirm", json={"outcome": "Fatal"})
-    check(scores(c)[low["corridor"]]["severity_score"] == before + 13, "a confirmed incident older than the window doesn't count")
+    check(scores(c)[low["corridor"]]["severity_score"] == before + 86, "a confirmed incident older than the window doesn't count")
 
     check(c.post("/api/incidents/999999/confirm", json={"outcome": "Fatal"}).status_code == 404, "unknown incident -> 404")
     check(c.post(f"/api/incidents/{a['id']}/confirm", json={"outcome": "Maybe"}).status_code == 422, "invalid outcome -> 422")
@@ -90,7 +90,7 @@ def test_incident_lifecycle(admin_client, check):
     check(c.post("/api/incidents/export").json() == [], "second export returns nothing")
     check(c.post(f"/api/incidents/{a['id']}/confirm", json={"outcome": "Fatal"}).status_code == 409,
           "an exported incident can't be changed -> 409")
-    check(scores(c)[low["corridor"]]["severity_score"] == before + 13, "exported incidents still count toward the ranking")
+    check(scores(c)[low["corridor"]]["severity_score"] == before + 86, "exported incidents still count toward the ranking")
 
 
 def test_trend(admin_client, db, check):
@@ -101,8 +101,8 @@ def test_trend(admin_client, db, check):
     # Recount every corridor's trend with SQL, independently of ranking.py
     rows = db.execute(text("""
         SELECT corridor,
-               SUM(CASE WHEN month >= :r THEN damage + 3 * injury + 10 * fatal ELSE 0 END) AS recent,
-               SUM(CASE WHEN month <  :r THEN damage + 3 * injury + 10 * fatal ELSE 0 END) AS before
+               SUM(CASE WHEN month >= :r THEN damage + 5 * injury + 81 * fatal ELSE 0 END) AS recent,
+               SUM(CASE WHEN month <  :r THEN damage + 5 * injury + 81 * fatal ELSE 0 END) AS before
         FROM corridor_monthly WHERE month BETWEEN :b AND :e GROUP BY corridor"""),
         {"r": d["trend_recent_start"], "b": d["trend_before_start"], "e": d["data_through"]}).all()
     city = sum(r.recent for r in rows) / sum(r.before for r in rows) - 1
@@ -113,7 +113,7 @@ def test_trend(admin_client, db, check):
     got = {c["corridor"]: c["trend"] for c in d["corridors"]}
     check(got == expected, "every corridor's trend matches an SQL recount (6 vs 6 months, +/-15 points vs the city)")
     check(abs(d["city_change_pct"] - round(city * 100, 1)) < 0.05, f"citywide change {d['city_change_pct']}%")
-    check(Counter(got.values()) == {"steady": 20, "falling": 5, "rising": 4}, f"4 rising, 5 falling, 20 steady ({dict(Counter(got.values()))})")
+    check(Counter(got.values()) == {"steady": 13, "falling": 7, "rising": 9}, f"9 rising, 7 falling, 13 steady ({dict(Counter(got.values()))})")
 
 
 def test_confirmed_logs_feed_the_trend(admin_client, check):
@@ -132,13 +132,13 @@ def test_confirmed_logs_feed_the_trend(admin_client, check):
           f"a confirmed damage-only log adds 1 point to {calm}'s recent period; still Steady")
     check(after["confirmed_by_outcome"] == {"fatal": 0, "injury": 0, "damage": 1}, "the tag counts it as damage only")
 
-    # A fatal log on a quiet road that was already climbing: +10 points tips it to Rising
-    road = "Gen. Luis St."
+    # A fatal log on a small road moving with the city: +81 points tips it to Rising
+    road = "Kalayaan Ave."
     start = trends()[road]
-    check(start["trend"] == "steady", f"{road} starts Steady ({start['trend_change_pct']}% vs the city's ~6.5%)")
+    check(start["trend"] == "steady", f"{road} starts Steady ({start['trend_change_pct']}% vs the city's ~5.7%)")
     fatal = c.post("/api/incidents", json={**base, "corridor": road, "incident_datetime": "2026-09-12T23:30"}).json()
     c.post(f"/api/incidents/{fatal['id']}/confirm", json={"outcome": "Fatal"})
     after = trends()[road]
-    check(after["trend_recent_score"] == start["trend_recent_score"] + 10 and after["trend"] == "rising",
-          f"one confirmed fatal log (+10) tips {road} to Rising ({after['trend_change_pct']}%)")
+    check(after["trend_recent_score"] == start["trend_recent_score"] + 81 and after["trend"] == "rising",
+          f"one confirmed fatal log (+81) tips {road} to Rising ({after['trend_change_pct']}%)")
     check(trends()["Commonwealth Ave."]["trend"] == "steady", "other roads are unaffected")

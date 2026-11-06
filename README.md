@@ -17,7 +17,7 @@ A web app that shows Quezon City LGU staff which road corridors to prioritize ne
 | **Accounts** *(admin only)* | Create staff accounts (with a one-time temporary password), reset passwords, disable access, see last sign-in |
 | **Settings** | Dark mode, English/Tagalog (navigation and headings only), model status, change your password |
 
-A corridor's **priority level** comes from its **severity score** over the 12 most recent months of MMDA data: each crash counts 1 point if it only damaged property, 3 if someone was injured, and 10 if someone died. The top 10 corridors are High priority, the next 10 Medium, and the remaining 9 Low. Crashes that staff log and an admin confirms are added to the score straight away, including ones dated after the MMDA data ends (they're the newest information available); unconfirmed ones are not. The logic is in `backend/app/ranking.py`.
+A corridor's **priority level** comes from its **severity score** over the 12 most recent months of MMDA data: each crash counts in **EPDO points** (equivalent property-damage-only crashes): 1 if it only damaged property, 5 if someone was injured, and 81 if someone died. The 81 is the Metro Manila crash-cost ratio (a fatal crash costs about 81 times a property-damage-only one, De Leon, Cal & Sigua 2005, Table 12); the 5 is an assumption, because the MMDA data doesn't separate serious from minor injuries (see *Corridor ranking: tested on 2025*). The top 10 corridors are High priority, the next 10 Medium, and the remaining 9 Low. Crashes that staff log and an admin confirms are added to the score straight away, including ones dated after the MMDA data ends (they're the newest information available); unconfirmed ones are not. The logic is in `backend/app/ranking.py`.
 
 ## How "priority" is defined
 
@@ -112,33 +112,48 @@ To check whether past crashes predict next month's priority corridors, each mont
 
 | Method | Accuracy | Precision on High | Recall on High |
 |---|---|---|---|
-| **12-month severity ranking (used in the app)** | **82.2%** | **91.7%** | **91.7%** |
-| Same priority as last month | 77.0% | 91.7% | 91.7% |
-| Naive Bayes | 77.9% | 92.2% | 89.2% |
-| SVM (linear, scaled) | 76.4% | 81.4% | 98.3% |
-| Random Forest | 75.0% | 88.5% | 95.8% |
+| **12-month EPDO ranking (used in the app)** | **75.9%** | **86.7%** | **86.7%** |
+| Same priority as last month | 72.7% | 88.3% | 88.3% |
+| SVM (linear, scaled) | 74.1% | 81.9% | 94.2% |
+| Random Forest | 72.7% | 87.6% | 88.3% |
+| Naive Bayes | 70.4% | 94.9% | 77.5% |
 
-Corridor risk in Quezon City is very stable: a corridor kept the same priority level from one month to the next about 77% of the time. None of the three models beat the simple 12-month ranking, and their differences from "same as last month" were within the margin of error (about ±5 points), so the app uses the ranking. "Precision on High" here means: of the corridors ranked High, how many really were among the 10 worst the next month.
+A corridor kept the same priority level from one month to the next about 73% of the time. None of the three models beat the simple 12-month ranking, and their differences from "same as last month" were within the margin of error (about ±5 points), so the app uses the ranking. "Precision on High" here means: of the corridors ranked High, how many really were among the 10 worst the next month.
+
+**The EPDO weights (1 / 5 / 81).** Following the Highway Safety Manual's EPDO method (AASHTO 2010, p. 4-11), each crash type's cost is divided by the cost of a property-damage-only crash, using Metro Manila costs from De Leon, Cal & Sigua (2005, Table 12, 2003 prices):
+
+| Crash type | Cost per crash | ÷ ₱42,671 | Weight used |
+|---|---|---|---|
+| Fatal | ₱3,472,008 | 81.4 | **81** |
+| Serious injury | ₱734,867 | 17.2 | (not separated in MMDA data) |
+| Minor injury | ₱71,483 | 1.7 | (not separated in MMDA data) |
+| Property damage only | ₱42,671 | 1 | **1** |
+
+The MMDA data records "non-fatal injury" without saying whether it was serious or minor, so injury crashes get an assumed **5**, which is what you get if about one in five injury crashes is serious (0.21 × 17.2 + 0.79 × 1.7 ≈ 5). Sensitivity: with the fatal weight at 81, injury weights of 3, 5, 9 or 17.2 all give the same 2025 top 10 corridors.
+
+Heavier fatal weights make the monthly ranking noisier, because fatal crashes are rare (about 1 per corridor per year): one death can lift a small road into the 10 worst for a month. With the earlier, unsourced weights 1 / 3 / 10, the same test gave 82.2% accuracy and 91.7% precision on High. The app uses 1 / 5 / 81 because those weights come from a published Metro Manila study.
 
 ### Corridor trends: rising faster than the city
 
 Each corridor also gets a trend arrow. Its severity score for the last 6 months of MMDA data is compared with the 6 months before (now Jul–Dec 2025 vs Jan–Jun 2025), and that change is compared with the **citywide** change:
 
-- **▲ Rising:** at least 15 points above the city's change (city +7% → the corridor is up 22% or more)
+- **▲ Rising:** at least 15 points above the city's change (city +6% → the corridor is up 21% or more)
 - **▼ Falling:** at least 15 points below it
 - **→ Steady:** in between
 
-Comparing with the city matters: November and December are busy everywhere, so comparing a corridor only with itself put 21 of 29 corridors on "rising" at the end of 2025. Confirmed incidents add their points to the period they fall in (anything newer than the MMDA data counts as recent), so a confirmed fatal crash can tip a quiet road to Rising, while a few minor ones barely move a busy road. Logs only ever add points, so they can't make a road look better.
+Comparing with the city matters: November and December are busy everywhere, so comparing a corridor only with itself put 19 of 29 corridors on "rising" at the end of 2025. Confirmed incidents add their points to the period they fall in (anything newer than the MMDA data counts as recent), so a confirmed fatal crash (81 points) can tip a small road to Rising on its own, while a few minor ones barely move a busy road. Logs only ever add points, so they can't make a road look better.
 
 Tested on 2022–2025 (every month, 29 corridors), measuring whether the corridor was still above or below the city's trend over the following 3 months:
 
 | Arrow | Still true 3 months later | For comparison |
 |---|---|---|
-| ▲ Rising | 79% | Steady corridors: 50% (a coin flip) |
-| ▼ Falling | 74% | |
-| Both | 77% (2025 alone: 72%) | Arrows change month to month 25% of the time |
+| ▲ Rising | 72% | Steady corridors: 46% (about a coin flip) |
+| ▼ Falling | 72% | |
+| Both | 72% (2025 alone: 70%) | Arrows change month to month 30% of the time |
 
-A Rising corridor usually *stays* elevated, but doesn't usually keep *climbing*: roads that spike tend to settle back somewhat. So "Rising" means "grew faster than the city lately", not "will get worse every month". Several of the corridors rising at the end of 2025 (IBP Road, Payatas Road, Timog Ave., Visayas Ave.) are only Medium priority, which is the point: the trend can flag roads the ranking alone wouldn't.
+Because a death weighs 81 points, the arrows react strongly to single fatal crashes. Arrows built on plain crash counts (every crash = 1) held up better in the same test (79%, and changed 23% of the time), so they are a possible alternative if steadier arrows are preferred.
+
+A Rising corridor usually *stays* elevated, but doesn't usually keep *climbing*: roads that spike tend to settle back somewhat. So "Rising" means "grew faster than the city lately", not "will get worse every month". Several of the 9 corridors rising at the end of 2025 (for example IBP Road, Payatas Road and Timog Ave.) are only Medium or Low priority, which is the point: the trend can flag roads the ranking alone wouldn't.
 
 ### Live results in the app
 
@@ -159,6 +174,7 @@ Logged incidents and accounts are stored in PostgreSQL, so every computer sees t
 backend/
   app/
     main.py              FastAPI app, CORS, model loading at startup, sign-in required on all routes
+    frontend.py          Production: serves the built frontend from the API (one address)
     auth.py              Password hashing, sessions, permission checks
     database.py          PostgreSQL connection
     models.py            Table definitions (users, user_sessions, incidents, risk_areas, corridor_monthly)
@@ -188,6 +204,7 @@ frontend/
     data/modelResults.js The models' real test-set results shown on Analytics and Report Incident
   tests/                 End-to-end (vitest) and browser (Playwright) tests
   .env.example
+deploy/                  build.bat, start.bat (Windows), start.sh and a systemd service (Linux)
 ```
 
 ## Getting started
@@ -264,6 +281,27 @@ Sign in with the admin account you just created, then add staff on **Accounts**.
 
 Passwords are stored as bcrypt hashes. The session is an httpOnly cookie that page scripts can't read, and the database keeps only a hash of it.
 
+## Running in production
+
+`npm run dev` and `uvicorn --reload` are for development: they rebuild on every change and stop when you close the terminal. For an office deployment, build the frontend once and let the API serve it, so the whole app runs as **one program on one address** (`http://localhost:8000`). The pages and the API then share that address, so the sign-in cookie works without any CORS setup.
+
+Set up the database and backend first (*Getting started*, steps 1–2, including `create_admin.py`). Then, on Windows:
+
+```cmd
+deploy\build.bat
+deploy\start.bat
+```
+
+`build.bat` installs the frontend packages and writes `frontend\dist`. `start.bat` checks that the venv, `.env` and the build are there, then starts the server; if it ever stops, it starts again after 5 seconds. Open `http://localhost:8000`. After updating the frontend code, run `build.bat` again and restart `start.bat`. Backend changes only need the restart.
+
+To let other computers on the network open it, start it with `deploy\start.bat 0.0.0.0` (they open `http://<this computer's IP>:8000`; allow port 8000 in Windows Firewall). A second value changes the port: `deploy\start.bat 0.0.0.0 8080`. Without a value, only this computer can open it.
+
+**Start automatically when the computer turns on (Windows):** open Task Scheduler → *Create Task*. On *General*, tick *Run whether user is logged on or not*. On *Triggers*, add *At startup*. On *Actions*, add *Start a program* with the full path to `deploy\start.bat` (for example `C:\Personal Projects\csrp2\deploy\start.bat`), and `0.0.0.0` under *Add arguments* if other computers should reach it. On *Settings*, untick *Stop the task if it runs longer than*. PostgreSQL already starts with Windows.
+
+**Linux server:** build with `cd frontend && npm ci && npm run build`, then use `deploy/start.sh`, or install `deploy/qc-road-safety.service` (instructions inside) so systemd starts it at boot and restarts it if it stops.
+
+Everything runs as one server process (`--workers 1`): the wrong-password lockout is counted in memory, and one process is plenty for one LGU office. `GET /api/health` answers without signing in, for monitoring.
+
 ## Configuration
 
 | Setting | Where | Default | What it does |
@@ -271,9 +309,10 @@ Passwords are stored as bcrypt hashes. The session is an httpOnly cookie that pa
 | `DATABASE_URL` | `backend/.env` | *(required)* | PostgreSQL connection. Keep the `postgresql+psycopg2://` prefix |
 | `CORS_ORIGINS` | `backend/.env` | `http://localhost:5173,http://127.0.0.1:5173` | Browser addresses allowed to call the API (comma-separated, no trailing slash) |
 | `COOKIE_SECURE` | `backend/.env` | `false` | Set to `true` when the site is served over HTTPS |
-| `VITE_API_URL` | `frontend/.env.local` | port 8000 on the page's host name | Where the frontend finds the API |
+| `VITE_API_URL` | `frontend/.env.local` | development: port 8000 on the page's host name; production build: the page's own address | Where the frontend finds the API |
+| `FRONTEND_DIST` | `backend/.env` | `frontend/dist` | The built frontend the API serves; `off` to never serve it |
 
-To open the app from another device on your network, use the computer's IP address for both (for example `http://192.168.1.20:5173`), add that address to `CORS_ORIGINS`, and restart the backend. The sign-in cookie only works when the frontend and API share a host name, so `localhost:5173` pairs with `localhost:8000`. To host it online, serve both over HTTPS under one site, set `COOKIE_SECURE=true`, set `VITE_API_URL` and `CORS_ORIGINS`, and rebuild (`npm run build`; Vite bakes `VITE_` values in at build time).
+In development, to open the app from another device on your network, use the computer's IP address for both (for example `http://192.168.1.20:5173`), add that address to `CORS_ORIGINS`, and restart the backend. The sign-in cookie only works when the frontend and API share a host name, so `localhost:5173` pairs with `localhost:8000`. In production (*Running in production*), everything is on one address, so none of this is needed. To host it online, serve it over HTTPS and set `COOKIE_SECURE=true`.
 
 ## Updating the data and retraining
 
@@ -315,7 +354,7 @@ The tests run against a **separate test database**, so your real data is never t
 - **Old records keep old estimates.** Incidents logged before the model update show the estimate the first models gave at the time.
 - **The ranking looks back, not ahead.** It assumes the worst corridors of the last 12 months stay the worst next month. That held about 9 in 10 times in 2025, but it can't anticipate a sudden change on a corridor. It was tested on one year only.
 - **Trend arrows have a hard line.** A corridor just under the 15-point line can flip to Rising with one more confirmed incident, and a Rising arrow on a quiet road can rest on a handful of crashes. The tooltip and Map popup show the actual numbers behind each arrow.
-- **The 1 / 3 / 10 crash weights are a judgment call,** not derived from data. Different weights could reorder corridors near the tier boundaries.
+- **The injury weight is an assumption.** The fatal weight (81) comes from Metro Manila crash costs, but the MMDA data doesn't separate serious from minor injuries, so injury crashes get an assumed 5. Injury weights from 3 to 17.2 give the same top 10, but corridors near the tier boundaries could move. The crash costs are from 2003; the ratio, not the peso amount, is what matters.
 - **The data currently ends in December 2025,** so the ranking is a forecast for January 2026 until newer MMDA data is loaded.
 - **A confirmed incident could be counted twice** if the same crash later appears in a newer MMDA file.
 - **Map positions are approximate,** placed by hand along each road. Only the 29 busiest corridors are ranked (about 74% of crashes); crashes with an unknown street are left out.
@@ -329,6 +368,9 @@ The tests run against a **separate test database**, so your real data is never t
 | `ModuleNotFoundError: No module named 'psycopg'` | `DATABASE_URL` must start with `postgresql+psycopg2://`, not `postgresql://` |
 | `Could not import module "main"` | Run `uvicorn app.main:app …` from the `backend` folder |
 | `Not Found` at `/risk-areas` | The path is `/api/risk-areas` |
+| `start.bat` says the frontend isn't built | Run `deploy\build.bat` first |
+| `build.bat` fails with `EPERM` or "operation not permitted" | Stop `npm run dev` (and any editor terminal using `frontend`) first, then run it again |
+| `http://localhost:8000` shows `{"status":"ok"…}` instead of the app | The frontend isn't built (`deploy\build.bat`), or `FRONTEND_DIST` points elsewhere. Restart the server after building |
 | `No monthly corridor data. Run backend/db/03_corridor_monthly.sql` | Run that script in pgAdmin, connected to `qc_road_safety` |
 | `relation "corridor_monthly" does not exist` | Run `backend/db/03_corridor_monthly.sql` in pgAdmin, connected to `qc_road_safety` |
 | `column incidents.svm_priority does not exist` | Run `backend/db/04_model_estimates.sql` in pgAdmin, connected to `qc_road_safety` |

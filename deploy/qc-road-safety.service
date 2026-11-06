@@ -1,0 +1,20 @@
+# systemd service for a Linux server: starts the app when the server boots and restarts it
+# if it stops. Change the two paths and the user, then:
+#   sudo cp deploy/qc-road-safety.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now qc-road-safety
+#   systemctl status qc-road-safety          # is it running?
+#   journalctl -u qc-road-safety -f          # the log
+[Unit]
+Description=QC Road Safety Accident Risk System
+After=network.target postgresql.service
+
+[Service]
+User=qcapp
+WorkingDirectory=/opt/qc-road-safety/backend
+ExecStart=/opt/qc-road-safety/backend/venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

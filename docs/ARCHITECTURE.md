@@ -84,13 +84,15 @@ Only confirmed outcomes ever reach the ranking or the training data, so the mode
 
 An incident's priority is likelihood × impact (`backend/app/priority.py`): the corridor's crash likelihood (its rank by number of crashes in the 12-month window: top 10 Most likely, next 10 Likely, rest Unlikely) combined with the crash's impact (fatal, injury, damage only) in a 3 × 3 matrix, and any fatal crash is High. When a crash is reported the impact is the models' estimate; once confirmed, the real outcome. On 2025 corridor crashes, Random Forest's priority matched the real priority with 71.9% precision on High and 87.4% accuracy.
 
-Corridor priority is a transparent rule, not a model: in a 2025 backtest the 12-month severity ranking (82.2% accuracy, 91.7% precision on High) beat Random Forest, SVM and Naive Bayes at road-level forecasting. The logic lives in `backend/app/ranking.py` and runs on every request, so it always reflects the latest confirmed incidents.
+Corridor priority is a transparent rule, not a model: in a 2025 backtest the 12-month EPDO ranking (75.9% accuracy, 86.7% precision on High) beat Random Forest, SVM and Naive Bayes at road-level forecasting. The logic lives in `backend/app/ranking.py` and runs on every request, so it always reflects the latest confirmed incidents.
 
 **Severity score** for each of the 29 corridors, over the 12 most recent months of MMDA data plus every confirmed incident from the start of that window to today:
 
 ```math
-\text{score} = 1 \cdot \text{damage only} + 3 \cdot \text{injury} + 10 \cdot \text{fatal}
+\text{score} = 1 \cdot \text{damage only} + 5 \cdot \text{injury} + 81 \cdot \text{fatal}
 ```
+
+The score is in EPDO points (Highway Safety Manual, p. 4-11). A fatal crash costs about 81 times a property-damage-only crash in Metro Manila (De Leon, Cal & Sigua 2005, Table 12); the MMDA data doesn't separate serious from minor injuries, so injury crashes get an assumed 5 (injury weights from 3 to 17.2 give the same top 10).
 
 1. Sort corridors by score (ties broken by crash count, then name).
 2. Ranks 1–10 = High, 11–20 = Medium, 21–29 = Low.
@@ -103,9 +105,9 @@ Corridor priority is a transparent rule, not a model: in a 2025 backtest the 12-
 ```
 
 - Rising: relative change of +15 points or more. Falling: −15 points or less. Steady: in between.
-- Comparing with the city removes the season effect; a corridor compared only with itself put 21 of 29 corridors on Rising at the end of 2025.
+- Comparing with the city removes the season effect; a corridor compared only with itself put 19 of 29 corridors on Rising at the end of 2025.
 - Confirmed incidents add their points to the period they fall in, so a log can only push a corridor toward Rising.
-- Backtest on 2022–2025: the arrow's direction still held over the next 3 months 77% of the time (72% in 2025); Rising corridors stayed above the city trend 79% of the time, versus 50% for Steady ones.
+- Backtest on 2022–2025: the arrow's direction still held over the next 3 months 72% of the time (70% in 2025); Rising corridors stayed above the city trend 72% of the time, versus 46% for Steady ones. With fatal = 81, one confirmed death can tip a small corridor to Rising.
 
 ## Machine learning pipeline
 
@@ -164,16 +166,17 @@ The server enforces every rule; the frontend only hides what a role can't use. T
 
 ## Deployment and configuration
 
-The prototype runs on one computer as three processes: PostgreSQL, the API on port 8000 (Uvicorn) and the frontend on port 5173 (Vite). The browser must reach the app and the API on the same host name (for example both on `localhost`), because the sign-in cookie is only sent within one site.
+In development the prototype runs as three processes: PostgreSQL, the API on port 8000 (Uvicorn) and the frontend on port 5173 (Vite); the browser must reach both on the same host name, because the sign-in cookie is only sent within one site. In production the frontend is built once (`npm run build`) and the API serves it (`app/frontend.py`), so the app is two processes, PostgreSQL and the API, on one address (port 8000). Page addresses such as `/analytics` return the app's `index.html`, so a refresh works; unknown `/api` addresses stay JSON 404s. `deploy/start.bat` (Windows) restarts the server if it stops and can be run at startup by Task Scheduler; `deploy/qc-road-safety.service` does the same with systemd on Linux. One server process is used, because the sign-in lockout is counted in memory.
 
 | Setting | Where | Default | Purpose |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | `backend/.env` | required | PostgreSQL connection, `postgresql+psycopg2://` prefix |
 | `CORS_ORIGINS` | `backend/.env` | `localhost` and `127.0.0.1` on port 5173 | Browser addresses allowed to call the API |
 | `COOKIE_SECURE` | `backend/.env` | `false` | `true` when served over HTTPS |
-| `VITE_API_URL` | `frontend/.env.local` | port 8000 on the page's host name | Where the frontend finds the API |
+| `VITE_API_URL` | `frontend/.env.local` | development: port 8000 on the page's host name; production build: the page's own address | Where the frontend finds the API |
+| `FRONTEND_DIST` | `backend/.env` | `frontend/dist` | Built frontend served by the API; `off` disables it |
 
-Setup order: create the database and run `db/01`–`06`, install the Python requirements, create the first admin with `create_admin.py`, start the API, then `npm install` and `npm run dev`. Data refresh and retraining are manual, offline steps (see the [machine learning pipeline](#machine-learning-pipeline)).
+Setup order: create the database and run `db/01`–`06`, install the Python requirements, create the first admin with `create_admin.py`, start the API, then `npm install` and `npm run dev` (development) or `deploy/build.bat` and `deploy/start.bat` (production). Data refresh and retraining are manual, offline steps (see the [machine learning pipeline](#machine-learning-pipeline)).
 
 ## Testing
 
@@ -181,7 +184,7 @@ Three automated suites verify the system end to end; all pass on a fresh copy of
 
 | Suite | Command | Size | What it verifies |
 | --- | --- | --- | --- |
-| Backend | `pytest -s` | 10 tests, 143 checks | Scores and trend arrows recounted independently with SQL; incident flow; sign-in, sessions, roles, lockout; each model's cutoff and the corridor input; likelihood levels, the priority matrix and its fatal rule; optionally, that the models reproduce the published 2025 results (impact and priority) and that the API matches the training pipeline on 351 crashes |
+| Backend | `pytest -s` | 12 tests, 154 checks | Scores and trend arrows recounted independently with SQL; incident flow; sign-in, sessions, roles, lockout; serving the built frontend; each model's cutoff and the corridor input; likelihood levels, the priority matrix and its fatal rule; optionally, that the models reproduce the published 2025 results (impact and priority) and that the API matches the training pipeline on 351 crashes |
 | Frontend end to end | `npm run test:e2e` | 10 tests | Real pages against the real API: ranking, trends, log → confirm → ranking → export, likelihood × impact priority and most-urgent sorting, estimate-vs-outcome counts, error states |
 | Browser | `npm run test:browser` | 25 steps | Sign-in and account management clicked through in Chromium, with screenshots |
 
