@@ -176,7 +176,7 @@ export default function Settings() {
 
         <button
           onClick={handleLogout}
-          className="mt-4 text-sm font-semibold text-high bg-high-bg px-4 py-2 rounded-lg"
+          className="mt-4 text-sm font-semibold text-high bg-high-bg px-4 py-2 rounded-lg cursor-pointer"
         >
           {t("settings_logout")}
         </button>

@@ -214,7 +214,7 @@ function ModelUpdate() {
         The new models raise far fewer false High alarms, so precision went up for all three. They also catch fewer
         fatal crashes: the old cutoffs were set to keep recall high whatever the cost in false alarms, while the new
         ones balance both (recall still weighted above precision). PR-AUC measures ranking quality without any
-        cutoff: Random Forest clearly improved, SVM dropped slightly and Naive Bayes stayed about the same. Settings
+        cutoff: Random Forest and Naive Bayes stayed about the same and SVM dropped slightly. Settings
         and cutoffs were chosen on 2024 only; 2025 was used once, for these numbers.
       </div>
     </Card>
@@ -309,11 +309,11 @@ export default function Analytics() {
       </div>
       <div className="text-[11.5px] text-muted bg-surface rounded-lg px-2.5 py-2 mb-6 leading-relaxed">
         {FINAL_HIGH_SHARE}% of corridor crashes were really High (about {FINAL_TEST.actualPerMonth} a month), so
-        flagging High at random would be right {FINAL_HIGH_SHARE}% of the time. Random Forest is the most balanced:{" "}
-        {rf.highPrecision}% of its High flags were right and it caught {rf.highRecall}% of High crashes, flagging about{" "}
-        {rf.perMonth} a month. SVM catches the most ({svm.highRecall}%) but flags about {svm.perMonth} a month, so more of
-        its alarms are false. Naive Bayes is fairly precise ({nb.highPrecision}%) but misses about two-thirds of High
-        crashes. Every fatal crash is High under the matrix.
+        flagging High at random would be right {FINAL_HIGH_SHARE}% of the time. Random Forest catches the most High
+        crashes ({rf.highRecall}%), and {rf.highPrecision}% of its High flags were right, flagging about {rf.perMonth} a
+        month. SVM is close ({svm.highRecall}% caught, {svm.highPrecision}% right, about {svm.perMonth} a month). Naive
+        Bayes is the most precise ({nb.highPrecision}%) but misses about two-thirds of High crashes. Every fatal crash is
+        High under the matrix.
       </div>
 
       <PerCrashImpact />
@@ -328,7 +328,7 @@ export default function Analytics() {
         <MetricList rows={featureRows} colorClass="bg-accent" max={featureRows[0].value} />
         <div className="text-[11.5px] text-muted bg-surface rounded-lg px-2.5 py-2 mt-3.5 leading-relaxed">
           Street history (how often crashes on the street, and on it at that hour, were fatal in 2022–2023) is{" "}
-          {STREET_HISTORY_IMPORTANCE}% of the model's importance across its four inputs, yet it matters: without it,
+          {STREET_HISTORY_IMPORTANCE}% of the model's importance across its four inputs, and it matters: without it,
           Random Forest's precision on fatal crashes drops from {modelMetrics.randomForest.highPrecision.toFixed(1)}% to{" "}
           {withoutHistory.randomForest.highPrecision.toFixed(1)}% and its PR-AUC from{" "}
           {modelMetrics.randomForest.prAuc.toFixed(3)} to {withoutHistory.randomForest.prAuc.toFixed(3)}.

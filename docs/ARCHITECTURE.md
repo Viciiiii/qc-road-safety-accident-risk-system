@@ -22,7 +22,7 @@ Every layer uses open-source tools; the only pinned version is scikit-learn, bec
 | Data access | SQLAlchemy 2.1, psycopg2 | Maps Python objects to PostgreSQL tables |
 | Database | PostgreSQL (developed on 18) | Accounts, sessions, logged incidents, corridors, monthly crash counts |
 | Machine learning | scikit-learn 1.6.1, pandas, NumPy, joblib | Loads the three models and runs predictions |
-| Training (offline) | imbalanced-learn 0.14.2 (SMOTE), openpyxl | Retrains the models from the raw MMDA Excel files |
+| Training (offline) | scikit-learn, pandas, openpyxl | Retrains the models from the raw MMDA Excel files |
 | Security | bcrypt, httpOnly session cookies | Password hashing and server-side sessions |
 | Testing | pytest, Vitest + Testing Library + jsdom, Playwright | Backend, page-level and real-browser tests |
 
@@ -119,11 +119,11 @@ The three models are compared fairly: the same 85 inputs (time, vehicles, engine
 
 | Model | Chosen setting | Precision on High | Recall on High | PR-AUC | Accuracy |
 | --- | --- | --- | --- | --- | --- |
-| Random Forest | 200 trees, depth 15; gentler SMOTE | 26.5% | 46.2% | 0.283 | 85.5% |
+| Random Forest | 200 trees, depth 20, min leaf 10; balanced class weights | 16.1% | 48.1% | 0.220 | 81.0% |
 | SVM (linear) | standardised inputs, C = 0.0003, class weights | 13.3% | 50.9% | 0.124 | 81.9% |
-| Naive Bayes | Gaussian on normal-shaped inputs; SMOTE | 5.8% | 17.0% | 0.039 | 80.5% |
+| Naive Bayes | Gaussian on normal-shaped inputs; equal class priors | 6.1% | 13.2% | 0.041 | 80.5% |
 
-Only 0.3% of 2025 crashes were fatal, so Random Forest's precision is about 88 times better than chance; the limit is the data (no speed, helmet use, victim age or response time). Street history matters most for Random Forest: without it, its precision falls to 17.0% and its PR-AUC to 0.207. Naive Bayes is scored by its log-likelihood, because its probabilities round to 0% or 100%.
+Only 0.3% of 2025 crashes were fatal, so Random Forest's precision is about 54 times better than chance; the limit is the data (no speed, helmet use, victim age or response time). Street history matters most for Random Forest: without it, its precision falls to 9.7% and its PR-AUC to 0.153. No SMOTE or other synthetic records are used: the models train on the real crashes only. Naive Bayes is scored by its log-likelihood, because its probabilities round to 0% or 100%.
 
 ## API
 

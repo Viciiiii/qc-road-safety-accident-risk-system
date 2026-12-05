@@ -141,9 +141,9 @@
   "models": {
     "random_forest": {
       "file": "priority_random_forest.pkl",
-      "high_cutoff": 0.19967173578749986,
+      "high_cutoff": 0.39929681233732367,
       "score": "probability",
-      "setting": "200 trees, depth 15, min leaf 5, gentler SMOTE"
+      "setting": "200 trees, depth 20, min leaf 10, balanced class weights"
     },
     "svm": {
       "file": "priority_svm.pkl",
@@ -153,9 +153,9 @@
     },
     "naive_bayes": {
       "file": "priority_naive_bayes.pkl",
-      "high_cutoff": 47.60526875202295,
+      "high_cutoff": 58.537792904545086,
       "score": "log_odds",
-      "setting": "Gaussian on normal-shaped inputs, SMOTE"
+      "setting": "Gaussian on normal-shaped inputs, equal class priors"
     }
   }
 }

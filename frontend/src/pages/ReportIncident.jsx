@@ -67,7 +67,7 @@ function Results({ result }) {
         <b className="text-ink">{allAgree ? "All three models agree." : "The models disagree."}</b>{" "}
         {allAgree
           ? ""
-          : "Random Forest, the most balanced of the three, is saved as this incident's estimated priority. "}
+          : "Random Forest, the best of the three at spotting fatal crashes, is saved as this incident's estimated priority. "}
         Saved to <b className="text-ink">Records</b>. Once an admin confirms what actually happened, it counts
         toward retraining and toward {result.corridor}'s priority ranking.
         <br />

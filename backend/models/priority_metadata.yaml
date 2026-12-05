@@ -1,4 +1,4 @@
-trained_on: QC road crash data 2022-2025 (trained 2026-10-25)
+trained_on: QC road crash data 2022-2025 (trained 2026-11-16)
 priority_mapping_source: 'Derived from Classification: Fatal=High, Non Fatal Injury=Medium, Damage to Property=Low'
 split: train 2022-2023 (58445 crashes, 230 fatal); settings and cutoffs chosen on 2024 (34665 crashes, 125 fatal); test 2025 (35504 crashes, 106 fatal; 25960 on the 29 corridors, 71 fatal)
 decision_rule: High if the model's High score >= high_cutoff, otherwise the larger of Medium/Low
@@ -8,25 +8,25 @@ excluded_leakage_columns: [Drivers Killed, Drivers Injured, Pass. Killed, Pass I
 models:
   random_forest:
     file: priority_random_forest.pkl
-    setting: '200 trees, depth 15, min leaf 5, gentler SMOTE'
-    high_cutoff: 0.19967173578749986
-    validation_average_precision: 0.315723
-    accuracy: 0.854833
-    balanced_accuracy: 0.68137
-    high_precision: 0.264865
-    high_recall: 0.462264
-    high_flagged: 185
-    high_caught: 49
+    setting: '200 trees, depth 20, min leaf 10, balanced class weights'
+    high_cutoff: 0.39929681233732367
+    validation_average_precision: 0.268887
+    accuracy: 0.809881
+    balanced_accuracy: 0.718819
+    high_precision: 0.161392
+    high_recall: 0.481132
+    high_flagged: 316
+    high_caught: 51
     high_total: 106
-    high_average_precision: 0.283305
-    fatal_called_low: 28
-    high_flags_serious: 0.8
-    medium_precision: 0.712278
-    medium_recall: 0.666469
-    low_precision: 0.899887
-    low_recall: 0.915377
-    macro_f1: 0.644316
-    confusion_matrix: [[49, 29, 28], [99, 5627, 2717], [37, 2244, 24674]]
+    high_average_precision: 0.219592
+    fatal_called_low: 11
+    high_flags_serious: 0.762658
+    medium_precision: 0.567228
+    medium_recall: 0.888902
+    low_precision: 0.965432
+    low_recall: 0.786422
+    macro_f1: 0.600341
+    confusion_matrix: [[51, 44, 11], [190, 7505, 748], [75, 5682, 21198]]
   svm:
     file: priority_svm.pkl
     setting: 'linear, C = 0.0003, standardised inputs, balanced class weights'
@@ -50,35 +50,35 @@ models:
     confusion_matrix: [[54, 40, 12], [265, 7155, 1023], [87, 5003, 21865]]
   naive_bayes:
     file: priority_naive_bayes.pkl
-    setting: 'Gaussian on normal-shaped inputs, SMOTE'
-    high_cutoff: 47.60526875202295
-    validation_average_precision: 0.116962
-    accuracy: 0.80529
-    balanced_accuracy: 0.486706
-    high_precision: 0.058065
-    high_recall: 0.169811
-    high_flagged: 310
-    high_caught: 18
+    setting: 'Gaussian on normal-shaped inputs, equal class priors'
+    high_cutoff: 58.537792904545086
+    validation_average_precision: 0.111466
+    accuracy: 0.804557
+    balanced_accuracy: 0.478763
+    high_precision: 0.061135
+    high_recall: 0.132075
+    high_flagged: 229
+    high_caught: 14
     high_total: 106
-    high_average_precision: 0.038919
+    high_average_precision: 0.040821
     fatal_called_low: 27
-    high_flags_serious: 0.548387
-    medium_precision: 0.713997
-    medium_recall: 0.335307
-    low_precision: 0.824298
-    low_recall: 0.954999
-    macro_f1: 0.475902
-    confusion_matrix: [[18, 61, 27], [152, 2831, 5460], [140, 1073, 25742]]
+    high_flags_serious: 0.554585
+    medium_precision: 0.685949
+    medium_recall: 0.356745
+    low_precision: 0.826933
+    low_recall: 0.947468
+    macro_f1: 0.478689
+    confusion_matrix: [[14, 65, 27], [113, 3012, 5318], [102, 1314, 25539]]
 final_priority_2025_corridors:  # likelihood (2024 crash counts) x impact, fatal always High
   random_forest:
-    high_precision: 0.719157
-    high_recall: 0.619368
-    accuracy: 0.87369
-    high_flagged: 3842
-    high_caught: 2763
+    high_precision: 0.541008
+    high_recall: 0.904954
+    accuracy: 0.828197
+    high_flagged: 7462
+    high_caught: 4037
     high_total: 4461
     high_share: 0.171841
-    flagged_high_per_month: 320.166667
+    flagged_high_per_month: 621.833333
     actual_high_per_month: 371.75
     fatal_kept_high: 71
     fatal_total: 71
@@ -95,34 +95,34 @@ final_priority_2025_corridors:  # likelihood (2024 crash counts) x impact, fatal
     fatal_kept_high: 71
     fatal_total: 71
   naive_bayes:
-    high_precision: 0.677332
-    high_recall: 0.33692
-    accuracy: 0.831934
-    high_flagged: 2219
-    high_caught: 1503
+    high_precision: 0.656199
+    high_recall: 0.360681
+    accuracy: 0.831009
+    high_flagged: 2452
+    high_caught: 1609
     high_total: 4461
     high_share: 0.171841
-    flagged_high_per_month: 184.916667
+    flagged_high_per_month: 204.333333
     actual_high_per_month: 371.75
     fatal_kept_high: 71
     fatal_total: 71
 test_on_corridors_only:
   random_forest:
-    accuracy: 0.859784
-    balanced_accuracy: 0.663555
-    high_precision: 0.252101
-    high_recall: 0.422535
-    high_flagged: 119
-    high_caught: 30
+    accuracy: 0.810054
+    balanced_accuracy: 0.6854
+    high_precision: 0.136364
+    high_recall: 0.380282
+    high_flagged: 198
+    high_caught: 27
     high_total: 71
-    high_average_precision: 0.254283
-    fatal_called_low: 21
-    high_flags_serious: 0.840336
-    medium_precision: 0.712176
-    medium_recall: 0.643897
-    low_precision: 0.901216
-    low_recall: 0.924232
-    macro_f1: 0.634895
+    high_average_precision: 0.180411
+    fatal_called_low: 10
+    high_flags_serious: 0.813131
+    medium_precision: 0.550899
+    medium_recall: 0.886663
+    low_precision: 0.967117
+    low_recall: 0.789256
+    macro_f1: 0.583165
   svm:
     accuracy: 0.819877
     balanced_accuracy: 0.721674
@@ -140,38 +140,38 @@ test_on_corridors_only:
     low_recall: 0.813947
     macro_f1: 0.592727
   naive_bayes:
-    accuracy: 0.813482
-    balanced_accuracy: 0.484505
-    high_precision: 0.058537
-    high_recall: 0.169014
-    high_flagged: 205
-    high_caught: 12
+    accuracy: 0.81302
+    balanced_accuracy: 0.476135
+    high_precision: 0.065217
+    high_recall: 0.126761
+    high_flagged: 138
+    high_caught: 9
     high_total: 71
-    high_average_precision: 0.03508
+    high_average_precision: 0.034645
     fatal_called_low: 22
-    high_flags_serious: 0.531707
-    medium_precision: 0.706622
-    medium_recall: 0.326999
-    low_precision: 0.832726
-    low_recall: 0.957502
-    macro_f1: 0.47494
+    high_flags_serious: 0.543478
+    medium_precision: 0.676432
+    medium_recall: 0.351823
+    low_precision: 0.835762
+    low_recall: 0.94982
+    macro_f1: 0.479388
 test_without_street_history:
   random_forest:
-    accuracy: 0.850637
-    balanced_accuracy: 0.661834
-    high_precision: 0.17037
-    high_recall: 0.433962
-    high_flagged: 270
-    high_caught: 46
+    accuracy: 0.804952
+    balanced_accuracy: 0.750731
+    high_precision: 0.097117
+    high_recall: 0.603774
+    high_flagged: 659
+    high_caught: 64
     high_total: 106
-    high_average_precision: 0.206816
-    fatal_called_low: 28
-    high_flags_serious: 0.837037
-    medium_precision: 0.716151
-    medium_recall: 0.630226
-    low_precision: 0.893181
-    low_recall: 0.921313
-    macro_f1: 0.607386
+    high_average_precision: 0.15283
+    fatal_called_low: 14
+    high_flags_serious: 0.742033
+    medium_precision: 0.566391
+    medium_recall: 0.859884
+    low_precision: 0.964952
+    low_recall: 0.788536
+    macro_f1: 0.57271
   svm:
     accuracy: 0.820527
     balanced_accuracy: 0.684687
@@ -189,49 +189,49 @@ test_without_street_history:
     low_recall: 0.811055
     macro_f1: 0.593037
   naive_bayes:
-    accuracy: 0.805205
-    balanced_accuracy: 0.494669
-    high_precision: 0.063492
-    high_recall: 0.188679
-    high_flagged: 315
-    high_caught: 20
+    accuracy: 0.804219
+    balanced_accuracy: 0.48793
+    high_precision: 0.070539
+    high_recall: 0.160377
+    high_flagged: 241
+    high_caught: 17
     high_total: 106
-    high_average_precision: 0.043928
-    fatal_called_low: 28
-    high_flags_serious: 0.565079
-    medium_precision: 0.706442
-    medium_recall: 0.342888
-    low_precision: 0.825737
-    low_recall: 0.952439
-    macro_f1: 0.480424
+    high_average_precision: 0.040513
+    fatal_called_low: 24
+    high_flags_serious: 0.551867
+    medium_precision: 0.684797
+    medium_recall: 0.35639
+    low_precision: 0.826946
+    low_recall: 0.947023
+    macro_f1: 0.483235
 random_forest_top_features:
-  - ['two_wheelers', 14.1]
-  - ['motorcycle_involved', 12.7]
-  - ['Motorcycle', 12.6]
-  - ['Car', 6.8]
-  - ['ct_pedestrian', 6.3]
-  - ['Collision Type=Hit Pedestrian', 5.2]
-  - ['total_vehicles', 3.7]
-  - ['single_vehicle', 3.2]
-  - ['Accident Factor=No Accident Factor (Based on the Police Blotter Book)', 2.1]
-  - ['af_none', 1.9]
+  - ['two_wheelers', 8.6]
+  - ['Motorcycle', 6.6]
+  - ['motorcycle_involved', 6.3]
+  - ['Car', 4.7]
+  - ['street_hour_high_rate', 4.5]
+  - ['street_hour_n', 4.3]
+  - ['street_n', 4.1]
+  - ['Hour', 4.0]
+  - ['street_high_rate', 3.9]
+  - ['ct_pedestrian', 3.7]
 tuning_2024_average_precision:
-  - [random_forest, '200 trees, depth 15, min leaf 5, gentler SMOTE', 0.3157]
+  - [random_forest, '200 trees, depth 15, min leaf 5, no class weights', 0.2570]
   - [random_forest, '200 trees, depth 15, min leaf 5, balanced class weights', 0.2369]
   - [random_forest, '200 trees, no depth limit, min leaf 5, balanced class weights', 0.2440]
   - [random_forest, '200 trees, no depth limit, min leaf 25, balanced class weights', 0.2429]
-  - [random_forest, '200 trees, depth 20, min leaf 10, gentler SMOTE', 0.3140]
-  - [random_forest, '200 trees, no depth limit, min leaf 25, gentler SMOTE', 0.3154]
+  - [random_forest, '200 trees, depth 20, min leaf 10, balanced class weights', 0.2689]
+  - [random_forest, '200 trees, depth 20, min leaf 10, no class weights', 0.2554]
   - [svm, 'linear, C = 0.0003, standardised inputs, balanced class weights', 0.2097]
   - [svm, 'linear, C = 0.001, standardised inputs, balanced class weights', 0.1793]
   - [svm, 'linear, C = 0.003, standardised inputs, balanced class weights', 0.1517]
   - [svm, 'linear, C = 0.01, standardised inputs, balanced class weights', 0.1157]
   - [svm, 'linear, C = 0.1, standardised inputs, balanced class weights', 0.1000]
   - [svm, 'linear, C = 1.0, standardised inputs, balanced class weights', 0.0984]
-  - [naive_bayes, 'Gaussian, SMOTE', 0.1072]
+  - [naive_bayes, 'Gaussian, equal class priors', 0.1061]
   - [naive_bayes, 'Gaussian, no resampling', 0.1069]
   - [naive_bayes, 'Gaussian, var_smoothing 0.1', 0.0178]
   - [naive_bayes, 'Gaussian on normal-shaped inputs, var_smoothing 0.01', 0.1100]
   - [naive_bayes, 'Gaussian on normal-shaped inputs, var_smoothing 0.1', 0.1077]
-  - [naive_bayes, 'Gaussian on normal-shaped inputs, SMOTE', 0.1170]
+  - [naive_bayes, 'Gaussian on normal-shaped inputs, equal class priors', 0.1115]
 priority_labels: [High, Medium, Low]

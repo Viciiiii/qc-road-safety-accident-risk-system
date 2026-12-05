@@ -35,7 +35,6 @@ from datetime import date
 import numpy as np
 import openpyxl
 import pandas as pd
-from imblearn.over_sampling import SMOTE
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import average_precision_score, balanced_accuracy_score, confusion_matrix, precision_recall_curve
 from sklearn.model_selection import KFold
@@ -65,14 +64,8 @@ KEYS = {"random_forest": "Random Forest", "svm": "SVM", "naive_bayes": "Naive Ba
 
 # ---------- the 6 settings tried per model ----------
 
-def gentle_smote(X, y):  # raise High to 10% of the Low count only
-    return SMOTE(sampling_strategy={"High": int(0.1 * (y == "Low").sum())}, random_state=42).fit_resample(X, y)
-
-
-def full_smote(X, y):
-    return SMOTE(random_state=42).fit_resample(X, y)
-
-
+# No resampling (no SMOTE): every model trains on the real 2022-2023 crashes only. The rare
+# High class is handled with class weights or class priors instead of synthetic records.
 def no_resampling(X, y):
     return X, y
 
@@ -86,29 +79,32 @@ def _svm(c):
     return lambda: make_pipeline(StandardScaler(), LinearSVC(C=c, class_weight="balanced", random_state=42, max_iter=5000))
 
 
-def _normal_nb(smoothing=1e-9):
+EQUAL_PRIORS = [1 / 3] * 3   # treat High, Low and Medium as equally likely before seeing the inputs
+
+
+def _normal_nb(smoothing=1e-9, priors=None):
     return lambda: make_pipeline(QuantileTransformer(output_distribution="normal", n_quantiles=200, random_state=42),
-                                 GaussianNB(var_smoothing=smoothing))
+                                 GaussianNB(var_smoothing=smoothing, priors=priors))
 
 
 SETTINGS = {
     "random_forest": [
-        ("200 trees, depth 15, min leaf 5, gentler SMOTE", _rf(15, 5, None), gentle_smote),
+        ("200 trees, depth 15, min leaf 5, no class weights", _rf(15, 5, None), no_resampling),
         ("200 trees, depth 15, min leaf 5, balanced class weights", _rf(15, 5, "balanced_subsample"), no_resampling),
         ("200 trees, no depth limit, min leaf 5, balanced class weights", _rf(None, 5, "balanced_subsample"), no_resampling),
         ("200 trees, no depth limit, min leaf 25, balanced class weights", _rf(None, 25, "balanced_subsample"), no_resampling),
-        ("200 trees, depth 20, min leaf 10, gentler SMOTE", _rf(20, 10, None), gentle_smote),
-        ("200 trees, no depth limit, min leaf 25, gentler SMOTE", _rf(None, 25, None), gentle_smote),
+        ("200 trees, depth 20, min leaf 10, balanced class weights", _rf(20, 10, "balanced_subsample"), no_resampling),
+        ("200 trees, depth 20, min leaf 10, no class weights", _rf(20, 10, None), no_resampling),
     ],
     "svm": [(f"linear, C = {c}, standardised inputs, balanced class weights", _svm(c), no_resampling)
             for c in (0.0003, 0.001, 0.003, 0.01, 0.1, 1.0)],
     "naive_bayes": [
-        ("Gaussian, SMOTE", lambda: GaussianNB(), full_smote),
+        ("Gaussian, equal class priors", lambda: GaussianNB(priors=EQUAL_PRIORS), no_resampling),
         ("Gaussian, no resampling", lambda: GaussianNB(), no_resampling),
         ("Gaussian, var_smoothing 0.1", lambda: GaussianNB(var_smoothing=0.1), no_resampling),
         ("Gaussian on normal-shaped inputs, var_smoothing 0.01", _normal_nb(0.01), no_resampling),
         ("Gaussian on normal-shaped inputs, var_smoothing 0.1", _normal_nb(0.1), no_resampling),
-        ("Gaussian on normal-shaped inputs, SMOTE", _normal_nb(), full_smote),
+        ("Gaussian on normal-shaped inputs, equal class priors", _normal_nb(priors=EQUAL_PRIORS), no_resampling),
     ],
 }
 

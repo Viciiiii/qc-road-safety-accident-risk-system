@@ -53,23 +53,24 @@ These are the models' **impact** estimates (High = fatal), the hardest part to p
 - **Split by year.** Trained on 2022–2023 (58,445 crashes), settings and cutoffs chosen on 2024, tested **once** on all 35,504 crashes from 2025 (106 fatal). This is how the app is used: models built on past years, applied to crashes that come later.
 - **Same inputs** for all three (85 in total), all known when a crash is reported: hour, minute, day, vehicle counts, engineered flags (night, rush hour, two-wheelers, motorcycle and bus/truck, hit pedestrian, ...), Month / Weather / Collision Type / Accident Factor as one column per value, and **street history**: how often crashes on the street, and on that street at that hour, were fatal in 2022–2023 (smoothed toward the citywide rate for streets with few crashes; for training crashes it is computed out-of-fold, so a crash never sees its own outcome).
 - **Same tuning effort.** Six settings per model; the one with the best High PR-AUC on 2024 is kept.
+- **No synthetic data.** No SMOTE or other oversampling: every model trains on the real 2022–2023 crashes only. The rare fatal class is handled with balanced class weights (Random Forest, SVM) or equal class priors (Naive Bayes).
 - **Same cutoff rule.** Each model flags High when its High score reaches the cutoff that maximises F2 on 2024 (recall weighted above precision); otherwise the larger of Medium and Low wins.
 
 Results on 2025:
 
 | Model | Accuracy | Precision on High | Recall on High | PR-AUC (High) | Flagged High | Fatal caught | Fatal called Low |
 |---|---|---|---|---|---|---|---|
-| **Random Forest** | **85.5%** | **26.5%** | 46.2% | **0.283** | 185 | 49 of 106 | 28 |
-| SVM (linear) | 81.9% | 13.3% | **50.9%** | 0.124 | 406 | 54 of 106 | **12** |
-| Naive Bayes | 80.5% | 5.8% | 17.0% | 0.039 | 310 | 18 of 106 | 27 |
+| **Random Forest** | 81.0% | **16.1%** | 48.1% | **0.220** | 316 | 51 of 106 | **11** |
+| SVM (linear) | **81.9%** | 13.3% | **50.9%** | 0.124 | 406 | 54 of 106 | 12 |
+| Naive Bayes | 80.5% | 6.1% | 13.2% | 0.041 | 229 | 14 of 106 | 27 |
 
-- **Random Forest is the best overall.** About 1 in 4 of its High flags was a fatal crash, against 0.3% by chance (about 88 times better), and 80% were serious (fatal or injury).
-- **SVM is the cautious one.** It is less precise but misses the fewest fatal crashes outright (12 called Low).
+- **Random Forest ranks fatal crashes best.** It has the highest PR-AUC, precision on High and macro F1 (60.0%): about 1 in 6 of its High flags was a fatal crash, against 0.3% by chance (about 54 times better), and 76% were serious (fatal or injury). It also calls the fewest fatal crashes Low (11).
+- **SVM has the highest accuracy and recall.** It is less precise than Random Forest but catches the most fatal crashes (54 of 106).
 - **Naive Bayes is the weakest and least stable.** It scored well on 2024 but dropped on 2025; it assumes every input is independent, which crash data isn't.
-- **Location helps, mostly for Random Forest.** Without the street history, Random Forest's precision falls from 26.5% to 17.0% and its PR-AUC from 0.283 to 0.207; SVM gains a little (0.116 → 0.124) and Naive Bayes doesn't benefit (0.044 → 0.039).
-- On the 25,960 crashes on the 29 monitored corridors (what the app predicts), Random Forest scores 25.2% precision and 42.3% recall.
+- **Location helps, mostly for Random Forest.** Without the street history, Random Forest's precision falls from 16.1% to 9.7% and its PR-AUC from 0.220 to 0.153; SVM gains a little (0.116 → 0.124) and Naive Bayes doesn't benefit (0.041 with or without).
+- On the 25,960 crashes on the 29 monitored corridors (what the app predicts), Random Forest scores 13.6% precision and 38.0% recall.
 
-Random Forest's top inputs: two-wheelers involved, motorcycle involved, motorcycle count, car count and hit-pedestrian crashes. Every number is in `backend/models/priority_metadata.yaml`, including the tuning results for all 18 settings.
+Random Forest's top inputs: two-wheelers involved, motorcycle count, motorcycle involved, car count and the street's fatal rate at that hour (the four street-history inputs together make up 16.8% of its importance). Every number is in `backend/models/priority_metadata.yaml`, including the tuning results for all 18 settings.
 
 ### Priority: likelihood × impact, tested on 2025
 
@@ -77,16 +78,16 @@ The same models, combined with each corridor's likelihood (from its 2024 crash c
 
 | Model | Precision on High (95% range) | Recall on High | Accuracy | Flagged High per month |
 |---|---|---|---|---|
-| **Random Forest** | **71.9%** (70.4–73.3%) | 61.9% | **87.4%** | 320 |
-| SVM (linear) | 56.1% (54.9–57.2%) | **86.4%** | 83.8% | 572 |
-| Naive Bayes | 67.7% (65.7–69.6%) | 33.7% | 83.2% | 185 |
+| Random Forest | 54.1% (53.0–55.2%) | **90.5%** | 82.8% | 622 |
+| SVM (linear) | 56.1% (54.9–57.2%) | 86.4% | **83.8%** | 572 |
+| Naive Bayes | **65.6%** (63.7–67.5%) | 36.1% | 83.1% | 204 |
 
 Precision is higher than in the table above because High is much more common, not because the models changed. Checks run before adopting it:
 
 - **Stable likelihood levels:** from one year to the next, 86% of corridors kept their level (2022→23, 23→24, 24→25), and the corridors' crash-count ranking correlated at 0.96–0.97.
-- **Not sensitive to the split:** Random Forest's precision stays at 71.7–72.2% with the top quarter as Most likely, with only the top 5, or with injury on a Likely corridor counted as High.
+- **Not sensitive to the split:** Random Forest's precision stays at 53.8–55.5% with the top quarter as Most likely, with only the top 5, or with injury on a Likely corridor counted as High.
 - **The fatal rule:** without it, 3 of the 71 fatal corridor crashes in 2025 (on Unlikely corridors) would only have been Medium; with it, all 71 are High, at no cost in precision.
-- **Workload:** about 12 High incidents a day across the corridors, against fewer than 1 under fatal-only. Records can sort them most urgent first (High, then Random Forest's chance of a fatal crash).
+- **Workload:** about 20 High incidents a day across the corridors (Random Forest), against fewer than 1 under fatal-only. Records can sort them most urgent first (High, then Random Forest's chance of a fatal crash).
 
 The 95% ranges come from 1,000 bootstrap resamples of the 2025 corridor crashes. `train_models.py` writes these results to `priority_metadata.yaml` (`final_priority_2025_corridors`).
 
@@ -96,11 +97,11 @@ The previous models (48 inputs without location, settings tuned on a random 80/2
 
 | Model | Precision on High | Recall on High | Flagged High | PR-AUC (High) |
 |---|---|---|---|---|
-| Random Forest | 12.4% → **26.5%** | 58.5% → 46.2% | 498 → 185 | 0.221 → **0.283** |
+| Random Forest | 12.4% → **16.1%** | 58.5% → 48.1% | 498 → 316 | 0.221 → 0.220 |
 | SVM (linear) | 2.9% → **13.3%** | 87.7% → 50.9% | 3,158 → 406 | 0.151 → 0.124 |
-| Naive Bayes | 1.0% → **5.8%** | 84.0% → 17.0% | 8,805 → 310 | 0.041 → 0.039 |
+| Naive Bayes | 1.0% → **6.1%** | 84.0% → 13.2% | 8,805 → 229 | 0.041 → 0.041 |
 
-Precision went up for all three because the new models raise far fewer false alarms; recall went down because the old cutoffs kept recall high whatever the cost. PR-AUC, which doesn't depend on a cutoff, shows Random Forest clearly improved, SVM slightly worse, Naive Bayes unchanged. (The previous version's own report, on a random 80/20 split, gave Random Forest 15.8% / 45.7%; a random split mixes the years and flatters the results, which is why the comparison now tests on a later year.)
+Precision went up for all three because the new models raise far fewer false alarms; recall went down because the old cutoffs kept recall high whatever the cost. PR-AUC, which doesn't depend on a cutoff, shows Random Forest and Naive Bayes about the same and SVM slightly worse. (The previous version's own report, on a random 80/20 split, gave Random Forest 15.8% / 45.7%; a random split mixes the years and flatters the results, which is why the comparison now tests on a later year.)
 
 Precision is still low in absolute terms because the records lack speed, helmet or seatbelt use, victim age and response time.
 
@@ -350,7 +351,7 @@ The tests run against a **separate test database**, so your real data is never t
 - **Sign-in is prototype-grade.** Passwords are hashed and sessions are server-side, but there is no email-based password reset (an admin resets it), no two-factor sign-in, and the wrong-password lockout is kept in memory, so it resets when the API restarts. Run it over HTTPS (`COOKIE_SECURE=true`) before putting it on the internet.
 - **Location enters only as street history.** The models know how often crashes on a street were fatal in 2022–2023, not the road's design, speed limit or traffic volume. The history is fixed at training time and only updates when the models are retrained.
 - **The priority rule is a choice.** The likelihood × impact matrix and the 10 / 10 / 9 split were set by the team; other reasonable splits give nearly the same results, but they are not taken from a standard. Likelihood is relative to the 29 corridors (no traffic volumes are available to compute crash rates), and it only changes as the 12-month window moves.
-- **"High" is a weak alert for single fatal crashes.** Precision on High is low (table above), so most High flags are false alarms. The percentages shown are model scores, not real-world probabilities; that's why each model has its own High cutoff (Random Forest flags High from 20.0%). Naive Bayes is judged by its likelihood score rather than a percentage, because its probabilities round to 0% or 100%.
+- **"High" is a weak alert for single fatal crashes.** Precision on High is low (table above), so most High flags are false alarms. The percentages shown are model scores, not real-world probabilities; that's why each model has its own High cutoff (Random Forest flags High from 39.9%). Naive Bayes is judged by its likelihood score rather than a percentage, because its probabilities round to 0% or 100%.
 - **Old records keep old estimates.** Incidents logged before the model update show the estimate the first models gave at the time.
 - **The ranking looks back, not ahead.** It assumes the worst corridors of the last 12 months stay the worst next month. That held about 9 in 10 times in 2025, but it can't anticipate a sudden change on a corridor. It was tested on one year only.
 - **Trend arrows have a hard line.** A corridor just under the 15-point line can flip to Rising with one more confirmed incident, and a Rising arrow on a quiet road can rest on a handful of crashes. The tooltip and Map popup show the actual numbers behind each arrow.

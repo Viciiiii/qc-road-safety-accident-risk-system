@@ -69,4 +69,10 @@
     font-family: -apple-system, "SF Pro Text", Inter, "Helvetica Neue", Arial, sans-serif;
     transition: background-color 0.2s ease, color 0.2s ease;
   }
+
+  /* Tailwind v4 dropped the pointer cursor on buttons; bring it back. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    @apply cursor-pointer;
+  }
 }
